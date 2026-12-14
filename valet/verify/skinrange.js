@@ -2,7 +2,7 @@
    SPDX-License-Identifier: GPL-3.0-or-later */
 /* Valet — does "your exact skin" (tierSkin and tierSkinBest in scoreColour, js/engine.js) find the worst
    and the best tier over the whole skin range, or only over the points it samples? Until 1.38 those were
-   skinRangeOf's (8 for a skin word, 14 for a photo), which missed 811 of 23,616 skins and colours; since
+   skinRangeOf's (8 for a skin word, 14 for a photo), which missed 607 of 23,616 skins and colours; since
    1.38 also the contrast's turns and the points aimed at each colour (skinPointsFor), which --proposal
    prototyped here. For a grid of skins, as words and as photos, and every colour in the library,
    this samples each range densely, re-reads the face at each point the way Valet does (analyseProfile
@@ -16,6 +16,14 @@
             solid, of which Valet takes 14 points on its surface. Sampled here on a PHOTO_N³ lattice over
             its bounding box (the points inside it), plus SURFACE_N directions on its surface.
    Valet's own points are included, so the dense worst is never better than Valet's, nor the dense best worse.
+
+   Rounding. Valet re-reads the face at a point through an 8-bit colour value (analyseProfile clips the point to
+   the screen's gamut and rounds it to a hex colour), which moves it by a median 0.23 ΔE2000 and, where the point
+   is out of gamut, by up to 15. A photo point is kept here only if the skin Valet re-reads there is still within
+   photoSkinErr of the reading, and a word point only if its lightness and hue steps are still within the rectangle:
+   a skin a person could enter, inside the range. A point on the edge backs off toward the reading in steps of 1%
+   until its rounded point is inside. Valet's own points are not filtered (they are its, rounded or not); a point of
+   Valet's outside the range can only make it more cautious, which this check does not count.
 
    Photo profiles here have no skin word picked (a word that differs adds its own range; not covered).
 
@@ -32,12 +40,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 /* ---------- the range, as skinRangeOf builds it (copied, and checked against Valet's own points) ---------- */
 function skinDoubtL(L) { const d = P.skinDoubtL; return d.light + (d.deep - d.light) * clamp((d.lightL - L) / (d.lightL - d.deepL), 0, 1); }
-function ladderC(L) {
-  const d = D.features.skin.depths;
-  if (L >= d[0].L) return d[0].C;
-  for (let i = 1; i < d.length; i++) if (L >= d[i].L) return d[i].C + (d[i - 1].C - d[i].C) * (L - d[i].L) / (d[i - 1].L - d[i].L);
-  return d[d.length - 1].C;
-}
+const { skins, ladderC } = require('./skins');
 /** The word range's point at lightness step dl and hue step dh (degrees), as wordRange makes its 8. */
 function wordPoint(lab, dl, dh) {
   const lch = VC.labToLch(lab), h = (lch[2] + dh) * Math.PI / 180, L = clamp(lab[0] + dl, 1, 99), C = Math.max(0, lch[1] + ladderC(L) - ladderC(lab[0]));
@@ -58,7 +61,11 @@ function wordDense(lab) {
   const d = skinDoubtL(lab[0]), t = P.skinToneDoubt, out = [];
   for (let i = 0; i < WORD_N; i++) for (let j = 0; j < WORD_N; j++) {
     const dl = -d + 2 * d * i / (WORD_N - 1), dh = -t + 2 * t * j / (WORD_N - 1);
-    if (dl || dh) out.push(Object.assign(wordPoint(lab, dl, dh), { at: [dl, dh] }));
+    if (!(dl || dh)) continue;
+    // back off toward the reading until the point, rounded as Valet re-reads it, is inside the rectangle
+    let f = 1;
+    for (; f > 0.5; f -= 0.01) { const p = wordPoint(lab, dl * f, dh * f); if (!wordOutside(lab, rounded(p.lab))) break; dropped.word++; }
+    if (f > 0.5) out.push(Object.assign(wordPoint(lab, dl * f, dh * f), { at: [dl * f, dh * f] }));
   }
   return out;
 }
@@ -70,14 +77,30 @@ function photoDense(skin) {
     dirs.push([z, r * Math.cos(a), r * Math.sin(a)]);   // lightness first
   }
   const box = [0, 0, 0];
-  dirs.forEach(dir => { const m = radius(skin, dir); dir.forEach((v, k) => { box[k] = Math.max(box[k], Math.abs(v * m) * 1.05); }); out.push(photoPoint(skin, dir.map(v => v * m))); });
-  // inside: the lattice over the bounding box, kept where it is within photoSkinErr
+  dirs.forEach(dir => {
+    const m = radius(skin, dir); dir.forEach((v, k) => { box[k] = Math.max(box[k], Math.abs(v * m) * 1.05); });
+    // back off until the point, rounded as Valet re-reads it, is inside the range
+    for (let f = 1; f > 0.5; f -= 0.01) { const p = photoPoint(skin, dir.map(v => v * m * f)); if (inRange(skin, p)) { out.push(p); break; } dropped.photo++; }
+  });
+  // inside: the lattice over the bounding box, kept where it is within photoSkinErr, before and after rounding
   for (let i = 0; i < PHOTO_N; i++) for (let j = 0; j < PHOTO_N; j++) for (let k = 0; k < PHOTO_N; k++) {
     const s = [i, j, k].map((v, n) => -box[n] + 2 * box[n] * v / (PHOTO_N - 1));
-    if ((s[0] || s[1] || s[2]) && VC.deltaE2000(skin, [skin[0] + s[0], skin[1] + s[1], skin[2] + s[2]]) < P.photoSkinErr) out.push(photoPoint(skin, s));
+    if (!(s[0] || s[1] || s[2]) || VC.deltaE2000(skin, [skin[0] + s[0], skin[1] + s[1], skin[2] + s[2]]) >= P.photoSkinErr) continue;
+    const p = photoPoint(skin, s);
+    if (inRange(skin, p)) out.push(p); else dropped.photo++;
   }
   return out;
 }
+/** The skin as Valet re-reads it at a point: clipped to the screen's gamut and rounded to a hex colour (analyseProfile). */
+const rounded = lab => VC.hexToLab(VC.labToHex([clamp(lab[0], 0, 100), lab[1], lab[2]]));
+/** A photo point is in the range if the skin Valet re-reads there is within photoSkinErr of the reading. */
+const inRange = (skin, p) => VC.deltaE2000(skin, rounded(p.lab)) < P.photoSkinErr;
+/** A word point rounds outside its rectangle if the re-read skin's lightness or hue step leaves it. */
+function wordOutside(lab, at) {
+  const a = VC.labToLch(lab), b = VC.labToLch(at), dh = ((b[2] - a[2] + 540) % 360) - 180;
+  return Math.abs(at[0] - lab[0]) > skinDoubtL(lab[0]) + 1e-9 || Math.abs(dh) > P.skinToneDoubt + 1e-9;
+}
+const dropped = { word: 0, photo: 0 };
 
 /* ---------- --proposal: what a fix would add to skinRangeOf (a prototype here, not Valet's code) ----------
    For each colour, the range's point nearest the colour and the one farthest from it (the merge rule's worst
@@ -158,23 +181,8 @@ function contrastPoints(pr, skin) {
   return out;
 }
 
-/* ---------- the skins ---------- */
-const demo = D.demo, hairs = { 'demo hair': demo.samples.hair, 'dark hair': '#231a15' };
-const H0 = P.neutralHue;
-function lchHex(L, C, h) { const r = h * Math.PI / 180; return VC.labToHex([L, C * Math.cos(r), C * Math.sin(r)]); }
-const profiles = [];
-Object.keys(hairs).forEach(hn => {
-  D.features.skin.depths.forEach(dep => D.features.skin.tones.forEach(tone => {
-    const hex = lchHex(dep.L, dep.C, H0 + tone.dh);
-    profiles.push({ name: 'word ' + dep.id + '/' + tone.id + ', ' + hn, kind: 'word',
-      profile: { samples: { white: null, skin: hex, hair: hairs[hn], eyes: demo.samples.eyes }, manual: { skin: true }, named: { skin: { id: dep.id, tone: tone.id } }, useWhite: false, hairStyle: 'short' } });
-  }));
-  for (let L = 20; L <= 92; L += 4) [-7, 0, 7].forEach(dh => [-5, 5].forEach(dc => {
-    const hex = lchHex(L, Math.max(2, ladderC(L) + dc), H0 + dh);
-    profiles.push({ name: 'photo ' + hex + ' (L ' + L + ', hue ' + (H0 + dh) + ', C ladder' + (dc > 0 ? '+' : '') + dc + '), ' + hn, kind: 'photo',
-      profile: { samples: { white: null, skin: hex, hair: hairs[hn], eyes: demo.samples.eyes }, manual: {}, named: {}, useWhite: false, hairStyle: 'short' } });
-  }));
-});
+/* ---------- the skins: verify/skins.js ---------- */
+const profiles = skins();
 
 /* How close a colour's tier is to turning at a point: the distance of its score from tier1Score and tier2Score,
    and of its weakest counted rule from tier1Floor and tier2Floor (tierOf in js/engine.js). A difference found
@@ -199,7 +207,8 @@ profiles.forEach(pr => {
   const valetPts = pr.kind === 'word'
     ? [-1, 0, 1].flatMap(i => [-1, 0, 1].map(j => [i, j])).filter(([i, j]) => i || j).map(([i, j]) => wordPoint(skin, i * skinDoubtL(skin[0]), j * P.skinToneDoubt))
     : null;
-  if (valetPts) {
+  // since 1.41 a word's range is judged at every hex colour of it (engine.js, exactSkin) and keeps no points
+  if (valetPts && a.skinRange.length) {
     // the variant profiles keep no lab of their own, so compare what Valet read at each: its skin
     // (since 1.38 skinRange goes on with the points where the contrast turns; the first 8 are skinRangeOf's)
     const theirs = a.skinRange.slice(0, 8).map(v => v.lab.skin), mine = valetPts.map(v => VC.hexToLab(VC.labToHex([clamp(v.lab[0], 0, 100), v.lab[1], v.lab[2]])));
@@ -208,6 +217,7 @@ profiles.forEach(pr => {
   }
   const dense = (pr.kind === 'word' ? wordDense(skin) : photoDense(skin)).map(v => ({ v, a: E.analyseProfile(Object.assign({}, pr.profile, { _skinVariant: v })) }));
   points += dense.length;
+  if (dense.some(d => pr.kind === 'word' ? wordOutside(skin, d.a.lab.skin) : VC.deltaE2000(skin, d.a.lab.skin) >= P.photoSkinErr)) throw new Error(pr.name + ': a dense point lies outside the range');
   const turns = !PROPOSAL ? [] : (PROP !== 'grid' ? contrastPoints(pr, skin) : []).concat(PROP !== 'aimed' ? fixedPoints(pr.kind, skin) : [])
     .map(v => E.analyseProfile(Object.assign({}, pr.profile, { _skinVariant: v })));
   D.colours.forEach(col => {
@@ -250,11 +260,16 @@ console.log('skins: ' + profiles.length + ' (' + kinds.map(k => profiles.filter(
   '; skin-colour pairs: ' + pairs + '; dense points: ' + points + ' (' + ((Date.now() - t0) / 1000).toFixed(0) + 's)');
 if (PROPOSAL) console.log('--proposal=' + PROP + ': Valet\'s points plus ' + { grid: 'a denser fixed set', aimed: 'each colour\'s nearest and farthest points and the contrast turns', both: 'a denser fixed set, each colour\'s nearest and farthest points and the contrast turns' }[PROP]);
 console.log('word ranges built here equal skinRangeOf\'s 8 points: ' + rangeChecked + ' of ' + profiles.filter(p => p.kind === 'word').length);
+console.log('points moved or left out because the skin Valet re-reads there, rounded to a hex colour, lies outside the range: ' + dropped.word + ' word, ' + dropped.photo + ' photo');
 kinds.forEach(k => {
   const d = diffs.filter(x => x.kind === k), pr = new Set(d.map(x => x.skin + '|' + x.colour));
   console.log(k + ': ' + pr.size + ' skin-colour pairs differ (' + d.filter(x => x.which[0] === 'w').length + ' in the worst tier, ' + d.filter(x => x.which[0] === 'b').length + ' in the best; ' +
     d.filter(x => x.edge < KNIFE).length + ' of them within ' + KNIFE + ' of a tier threshold at the point that differs)');
 });
+// a colour whose worst tier, as Valet finds it, is its tier as read carries no "depends on your exact skin" mark;
+// if the dense worst is worse, the mark was due and is missing
+const unmarked = new Set(diffs.filter(x => x.which[0] === 'w' && x.valet === x.tierRead && x.dense > x.tierRead).map(x => x.skin + '|' + x.colour));
+console.log('"depends on your exact skin" missing (Valet\'s worst tier is the tier as read, the dense worst is worse): ' + unmarked.size + ' skin-colour pairs');
 if (diffs.length) {
   const order = diffs.slice().sort((x, y) => Math.abs(y.dense - y.valet) - Math.abs(x.dense - x.valet) || x.dE - y.dE);
   const small = diffs.slice().sort((x, y) => x.dE - y.dE)[0];
