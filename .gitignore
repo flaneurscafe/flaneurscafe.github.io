@@ -15,3 +15,5 @@ vendor/
 .DS_Store
 Thumbs.db
 node_modules/
+__pycache__/
+valet/verify/package-lock.json
