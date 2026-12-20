@@ -18,3 +18,69 @@ Part A's register of every threshold has not been built yet. Findings to enter w
   - With chocolate loafers (L* 23.6) the step is 36.5, and the outfit gains the note "A strong step at the ankle, from the trousers to the shoes, ends the leg line early."
   - The essay *A theory of style* quotes these numbers (21 and about 36) and calls 35 the author's own working line.
 - **If it moves into `PARAMS`:** it needs the letter **W**, and a sentence in How it works (`r-lines`) that names the value and says it is a working value. That move is a behaviour-neutral refactor, but the page text changes, so it goes with a release note.
+
+## The summer skin estimate, TAN (found 2026-12-18, on 1.43)
+
+- **Status, 1.46:** the mean is now the forehead and cheek of Table 2 (L* −2.55, a* +0.70, b* +0.40), in `PARAMS.tan` (`js/rules.js`), lettered A. The code comment, the help text and How it works name the sites and the population and say the figure is used beyond it on lighter skin. Still open: the estimate's own error (the tan's spread, 1.47). The lines below describe 1.43 as found.
+
+- **Where:** `js/engine.js:49`, `const TAN = [-2.7, 0.9, 0.3]`, used by `tanned()` (line 52) and `seasonProfile()` (lines 54–84). It has been there since the first public version (`e2e2a39`).
+- **What it does:** when no summer skin is set, Valet estimates one. It adds one fixed CIELAB offset (L* −2.7, a* +0.9, b* +0.3) to the winter skin of every depth. Autumn takes the skin halfway between the two.
+- **Letter:** none. The comment (lines 40–48) cites the study. Only the autumn half is lettered, and as "(B)" although it is a working value: the comment itself says "no study gives autumn's figure".
+- **The source and its population** (Jiang et al. 2022, *Vision Research* 192:107976, accepted version at eprints.whiterose.ac.uk/187764; pages are the accepted version's):
+  - **Participants:** 103 first-year students at the University of Science and Technology Liaoning in Anshan, China (p. 4). Sex and age are not reported.
+  - **Exposure:** two weeks of outdoor military training at the end of August or early September (p. 3).
+  - **Measurement:** a Konica Minolta CM-2600d, D65 and 2° observer, at the forehead, cheek, neck and back of the hand. They measured the day before and the day after (p. 4).
+  - **Skin types:** sorted by ITA, the measurements fall in no very light skin, 3 light, 52 intermediate, 220 tan and 92 dark (Table 5, p. 14).
+- **Correction to the code comment:** it says the offset is the mean change "on the face and neck". It is in fact the mean of Table 2 (p. 10) over all four sites, the back of the hand included:
+  - all four sites: L* −2.675, a* +0.875, b* +0.300, which rounds to TAN;
+  - face and neck only: L* −2.67, a* +0.83, b* +0.30.
+- **Beyond the population:** the study has no very light skin, and 3 light colour readings. Valet applies the offset to every skin, from very fair to very deep. The demo lies outside it: the winter skin TAN is applied to (the photo's `#e7c3b6` corrected by the white paper to `#e5c3ba`) is L* 81.4, ITA 74°, "very light". "Depends on your exact skin" is counted as on the page (`engine.js:1092`: tier 1–2 at the skin read, worse than 2 somewhere in the range).
+- **No extra doubt, and less doubt than winter for a photo profile** (measured on 1.43):
+  - An estimated summer or autumn skin is stored as a colour set by hand (`p.manual.skin = true`, line 78). So `skinFromPhoto()` is false, and the skin is judged with a skin word's range, whatever the winter skin came from. The same holds for "Hardly tan" (`su.mode === 'same'`).
+  - On the demo, a photo profile, the range is 130,091 hex colours in winter. It is 461 in an estimated summer, 456 in autumn and 445 for "Hardly tan".
+  - "Depends on your exact skin" marks on the demo's 82 colours: winter 22 (range judged whole), estimated summer 11, autumn 8. Summer judged with the photo radius around the same tanned skin: 28.
+  - The estimate's own error has no doubt of its own anywhere.
+- **Other sources checked:**
+  - Amano et al. 2020 (*PLoS ONE* 15(12):e0233816): 60 White volunteers aged 18–39. It gives only a pooled inner-to-outer forearm difference, ΔE 6.03 (SD 2.64), with no ΔL*, Δa*, Δb* and no breakdown by skin type. Its natural-tan dates and place are not reported.
+  - Schmalwieser et al. 2024 (*Photochem. Photobiol. Sci.* 23:493–502): 20 women of Fitzpatrick types I–III (70% type II) near Vienna, 48°N, aged 20–60 (p. 494). They were measured in February and in May and June (p. 495). It gives figures per body site, with a mean shift over all sites of L* −2.0 and b* +0.7 (p. 497), and no breakdown by skin type (p. 499).
+  - No peer-reviewed source was found that gives the CIELAB change from tanning by baseline skin type, from light to dark skin.
+  - Jiang's own split (Tables 6–7, pp. 15–16; all four sites pooled) covers only intermediate to dark skin:
+
+    | ITA category | ΔL* | Δa* | Δb* |
+    |---|---|---|---|
+    | intermediate | −2.7 | +1.2 | +0.9 |
+    | tan | −2.7 | +0.9 | +0.2 |
+    | dark | −2.4 | +0.7 | +0.1 |
+
+## The Summer skin control (found 2026-12-18, on 1.43)
+
+- **Where:** the You tab, its Summer skin control (`js/ui/you.js`).
+- **The finding:**
+  - "My own" is a disabled button that serves as a status light, explained only by a tooltip.
+  - The real ways to set a summer skin, a depth chip or a summer photo, live elsewhere on the tab.
+  - The control doesn't show what the choice does to the skin: no winter and summer swatches, no words for the change.
+- No fix proposed here; the redesign is a separate release.
+
+## A summer photo without its own paper is judged in the background with winter's paper (found 2026-12-19, on 1.43)
+
+- **Where:** `skinKey` (`js/engine.js`, the SKIN_KEY loop) leaves out every field that is null. A summer skin sampled from a photo with no summer sheet of paper has `skinWhite: null` (`seasonProfile`). That means "no correction", whereas a missing field means "use the first photo's paper" (`whiteFor`).
+- **Effect:** the page's background reads the face from the key (`js/ui/main.js:214`, `profile: JSON.parse(key)`). So it judged such a range around a different skin from the one the page shows and marks.
+- **Measured on v1.43:** the demo with an own summer photo `#d9b3a3` and no summer paper. The page reads `#d9b3a3`; read from the key it is `#d7b3a7`, corrected with winter's paper. Autumn, halfway to that summer skin, is set by hand, so it is not affected.
+- **Found by:** `tests/skinexact.js` (part 2, "the face read from its key"), while making the season-doubt change (now 1.45), which gives the summer estimate `skinWhite: null` as well. Fixed on its own in 1.44, before it.
+
+## The fix buttons cut the suggestions to six before checking the fit (found 2026-12-19, on 1.45)
+
+- **Where:** `js/dress.js:106`, in `fixesFor`: `E.suggest(eo, ctx.a, k, 6).find(… fitK.judge(…).state === 'ok')`. "Try <colour> <garment>" offers the first of the top six suggestions that fits the garment where it is. The six are cut before that filter, so a colour that fits but ranks seventh or lower is never offered. When none of the six fits, the piece gets no colour fix at all.
+- **Outfit 56** of `tests/fixes.json` (peach t-shirt, dusty pink bow tie, stone field jacket): the t-shirt's top six are all "care" in every season (winter: Sky blue, Mint, Petrol, Sage, Loden, Forest; summer and autumn: Sky blue, Mint, Petrol, Loden, Forest, Moss). So checks 0 (face), 1 (step) and 4 (harmony) offer no t-shirt colour, although Powder blue fits in winter and White in summer and autumn. Before 1.45, White was in the summer and autumn six; 1.45 made it depend on the demo's exact skin there, as in winter, and the suggestions put such colours later.
+- **How many, measured on 1.45** (`node verify/fixfinder.js --all`, the 60 outfits of `tests/fixes.json` in three seasons, the demo's photo range judged whole):
+
+  | season | pieces the colour step looks at | a fitting colour in the six | none of the six fits, but another colour does | no colour fits |
+  |---|---|---|---|---|
+  | winter | 255 | 193 | 7 pieces, 7 checks, 5 outfits | 55 |
+  | summer | 241 | 194 | 7 pieces, 7 checks, 5 outfits | 40 |
+  | autumn | 253 | 192 | 6 pieces, 6 checks, 4 outfits | 55 |
+
+  In all, 20 checks in 6 outfits: 0 (scarf, winter), 5 (shoes, all three), 14 (trousers, all three), 18 (hat, summer), 29 (tie, all three), 56 (t-shirt, three checks in each season).
+- **Related, same pattern, not measured:** `js/ui/dresser-editor.js:139` (the editor's suggestions: 14, then drops "out", then 8; a long run of "out" leaves fewer than 8) and `js/ui/dresser.js:172` (the clash list's "best" is `suggest(…, 1)[0]`, with no fit check).
+- **Found while** explaining the 1.45 change to `tests/fixes.json` (1,454 → 1,451 fixes). `verify/fixfinder.js` follows `fixesFor`'s returns before its colour step and counts every piece that step looks at; `--json` writes the fixes in the record's shape for `verify/fixesdiff.js`. Replayed on 1.45 it equals the record (0 differences in all three seasons).
+- **Proposed fix, a release of its own:** filter by fit first, then take the first: `suggest` takes an optional `keep(q)`, applied in its pick loop before the diversity check, and `fixesFor` asks for `suggest(eo, a, k, 6, fits)[0]`. Measured on a copy of 1.45 with that change, `fixesdiff` against 1.45: the same 20 checks change and no other; fixes 491 → 497 in winter, 504 → 511 in summer, 456 → 461 in autumn (1,451 → 1,469). Outfit 56 gains Powder blue (winter) or White (summer, autumn) t-shirt in checks 0, 1 and 4; in winter and autumn its check 0 then drops "Try Chocolate field jacket", since two fixes is the limit and the t-shirt comes first. Outfit 0 winter check 5 gains "Try Sky blue scarf"; 5 gains "Try Marine oxford"; 14 "Try White trousers"; 29 "Try Apricot bow tie"; 18 summer "Try Mustard trilby" (the best-ranked hat colour that fits, not the first in the library). `tests/fixes.json` would be re-made (`tools/fixes.py`).

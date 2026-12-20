@@ -39,14 +39,24 @@
 
   /* The four seasons. Skin is the one feature that changes with the time of year. Winter is the
      base profile. Summer uses its own skin if one is set; otherwise it is estimated from winter:
-     either the same (for people who hardly tan) or a light tan, the mean change measured on the
-     face and neck after two weeks of outdoor sun in late summer (Jiang et al. 2022): L* -2.7,
-     a* +0.9, b* +0.3. A longer or deeper tan should be set by name.
+     either the same (for people who hardly tan) or a light tan (A): the mean change measured on the
+     forehead and cheek after two weeks of outdoor sun in late summer (Jiang et al. 2022, Table 2,
+     p. 10, the two sites averaged): L* -2.55, a* +0.70, b* +0.40. Until 1.46 it was the mean over all
+     four sites, the back of the hand included (-2.7, +0.9, +0.3), and the comment said face and neck.
+     The study measured 103 first-year students in Anshan, China, after two weeks of outdoor training
+     at the end of August or early September; no very light skin and 3 light readings among them
+     (Table 5, p. 14), so on lighter skin the figure is used beyond its population. A longer or deeper
+     tan should be set by name.
      A tan peaks in August and has faded by late winter (Lock-Andersen and Wulf 1997; Olivarius et
      al.; the Austrian farming families, 2025), so spring keeps the winter skin and autumn takes
      the skin halfway between winter and summer. The half is a working value (B): no study gives
-     autumn's figure. SKIN_OF says which skin each season uses. */
-  const TAN = [-2.7, 0.9, 0.3];
+     autumn's figure. SKIN_OF says which skin each season uses.
+     Since 1.45 a skin worked out from another keeps the doubt of the skin it comes from, never a
+     narrower one: "same as winter" is the winter skin itself, and an estimate (a light tan, or autumn's
+     half) is judged as the winter skin is, with a photo's range when that was read from a photo
+     (keeping any word picked beside it) and a word's otherwise. Before, every such skin counted as set
+     by hand and had a word's range, far narrower than a photo's. */
+  const TAN = window.VRULES.PARAMS.tan;   // A  forehead and cheek, Jiang et al. 2022 (js/rules.js; 1.46)
   const SEASONS4 = window.VGARM.SEASONS4;   // garments.js: the one list of seasons
   const SKIN_OF = { winter: 'winter', spring: 'winter', summer: 'summer', autumn: 'autumn' };
   function tanned(hex) { const l = VC.hexToLab(hex); return VC.labToHex([l[0] + TAN[0], l[1] + TAN[1], l[2] + TAN[2]]); }
@@ -67,18 +77,24 @@
       if (season === 'autumn') {
         const w = corrected(st, 'skin'), s2 = corrected(p, 'skin');
         if (w && s2) {
-          p.samples.skin = halfway(w, s2); p.manual.skin = true; delete p.named.skin; p.skinWhite = null;
+          // judged as a photo if either skin was read from one (its word kept), as set by hand otherwise
+          const from = skinFromPhoto(st) ? st : skinFromPhoto(p) ? p : null;
+          p.samples.skin = halfway(w, s2); p.skinWhite = null; p.manual.skin = !from;
+          if (from && from.named && from.named.skin) p.named.skin = from.named.skin; else delete p.named.skin;
           p.tanFrom = { manual: !!(st.manual && st.manual.skin), white: st.samples.white, estimate: true, half: true };
         }
       }
     } else {
       const w = corrected(st, 'skin');
       if (!w) return p;
-      p.samples.skin = su.mode === 'same' ? w : season === 'autumn' ? halfway(w, tanned(w)) : tanned(w);
-      p.manual.skin = true;          // already a true colour; nothing to correct
-      delete p.named.skin;
       // Whether the skin counts as measured follows the winter reading it was derived from.
-      p.tanFrom = { manual: !!(st.manual && st.manual.skin), white: st.samples.white, estimate: su.mode !== 'same', half: season === 'autumn' };
+      const tanFrom = { manual: !!(st.manual && st.manual.skin), white: st.samples.white, estimate: su.mode !== 'same', half: season === 'autumn' };
+      if (su.mode === 'same') return Object.assign({}, st, { season: season, tanFrom: tanFrom });
+      p.samples.skin = season === 'autumn' ? halfway(w, tanned(w)) : tanned(w);   // already a true colour
+      p.skinWhite = null;            // nothing left to correct
+      if (skinFromPhoto(st)) p.manual.skin = false;   // the photo's range, and the word beside it, as in winter
+      else { p.manual.skin = true; delete p.named.skin; }
+      p.tanFrom = tanFrom;
     }
     return p;
   }
@@ -640,7 +656,9 @@
   const SKIN_KEY = ['samples', 'manual', 'named', 'season', 'clarity', 'eyeName', 'grey', 'hairStyle', 'paleTest', 'redness', 'skinWhite', 'tanFrom', 'underEye', 'undertone', 'useWhite'];
   function skinKey(profile) {
     const o = {};
-    SKIN_KEY.forEach(function (k) { if (profile[k] !== undefined && profile[k] !== null) o[k] = profile[k]; });
+    // skinWhite null is kept: it means the skin needs no correction, where leaving it out means the first
+    // photo's paper (whiteFor), and the background reads the face from the key (1.44)
+    SKIN_KEY.forEach(function (k) { if (profile[k] !== undefined && (profile[k] !== null || k === 'skinWhite')) o[k] = profile[k]; });
     return JSON.stringify(o);
   }
   // which side of the skin as read a face is: lighter (1), darker (2), or within a step of its lightness (4)
