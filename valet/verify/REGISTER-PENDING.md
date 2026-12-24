@@ -111,10 +111,74 @@ Part A's register of every threshold has not been built yet. Findings to enter w
 - **What:** A means measured. The value is measured for Jiang et al. 2022's population: 103 students in Anshan, China, with no very light skin and 3 light readings (Table 5, p. 14). On skins outside it, which includes the demo (L* 81.4, ITA 74°, very light), the same value is used as an assumption, not as a measurement. The comment says it is "used beyond its population" but still letters it A without that limit.
 - **To say:** A for the study's population; outside it, an assumption. The extra doubt for that comes with the tan box (the tan's spread), not with 1.46's point tan.
 
-## The Dresser's routes record, tests/flows.json, has not been re-made since 1.31 (found 2026-12-20, on 1.46)
+## The Dresser's routes record, tests/flows.json, has not been re-made since 1.31 (found 2026-12-20, on 1.46): re-made 2026-12-23
 
-- **What:** `tools/flows.py` compares the Dresser's routes (dressing a piece, its colour, cloth and pattern, the fixes, saving an outfit, My garments, Saved outfits), on a wide and a phone-sized window, with `tests/flows.json`. On v1.46 it exits 1: 30 steps differ on the two widths. On 1.47 it exits 1 with output identical line for line, so 1.47 changes nothing there.
-- **Why:** the record was last written at 1.31 (`fde91af`, 2026-12-04). `node tests/run.js` does not run `flows.py`, and the release steps (MAINTAINING.md) re-make `palette.json` and `fixes.json` but not `flows.json`. So 15 releases of changed wording and verdicts have built up in it.
-  - Examples, on the demo in Winter: "B agreed practice" is now "B convention" in the check legend.
-  - "Against your skin: everything near the face is tier 1 or 2" is now "Depends on a check: Light blue shirt (your exact skin)", which came from the skin judged as a range.
-- **To decide:** whether `flows.py` joins the release steps; and, before its record is re-made, whether every one of the 30 differences is meant, read one by one as its docstring asks.
+- **What:** `tools/flows.py` compares the Dresser's routes (dressing a piece, its colour, cloth and pattern, the fixes, saving an outfit, My garments, Saved outfits), on a wide and a phone-sized window, with `tests/flows.json`. On v1.46 it exits 1: all 170 steps differ (85 on each window). Every difference is in the text shown; the stored outfit, garments and saved outfits match the record at all 170. 1.47 changes nothing there: its whole walk equals v1.46's, 0 differences in 170 steps.
+- **Corrected 2026-12-23: this entry first said 30 steps.** That was the tool's print limit, not the count. `flows.py` prints its first 30 differences, then "… and 140 more" and the total; the printed ones were counted and the last lines not read. The claim that 1.47's output was "identical line for line" rested on the same cut list, so it covered 30 steps; it has since been checked on all 170, and it holds.
+- **Why:** the record was last written at 1.31 (`fde91af`, 2026-12-04). `node tests/run.js` does not run `flows.py`, and the release steps (MAINTAINING.md) re-make `palette.json` and `fixes.json` but not `flows.json`. So the changes of 15 versions (1.32 to 1.46) have built up in it. The 1.31 page still gives the record exactly, 0 differences.
+  - Example, on 168 steps: "B agreed practice" became "B convention" in the check legend (the 1.34–1.36 commit, `b69b9b1`).
+  - Example, on 8 steps: "Against your skin: everything near the face is tier 1 or 2" became "Depends on a check: Light blue shirt (your exact skin)" at 1.42 (`60d9737`), which widened a photo's range. This entry first put that down to skins being judged as a range, which the record already had.
+- **Done 2026-12-23.** Every distinct text change was traced to its release first: 71 changes in 6 commits rebuild all 170 steps from the 1.31 record to 1.47, with nothing left over (`verify/flows-trace.md`). The record was then re-made on 1.47, and `flows.py` compares with 0 differences.
+  - It had also been reading too early on a busy machine, at the two season switches (`verify/README.md`, "The browser tools wait").
+  - `flows.py` is now part of `node tests/run.js --release`, so the record cannot fall behind unseen again.
+
+## The page freezes for a moment after every change to the profile or the season (found 2026-12-23, on 1.47)
+
+- **What:** after a season switch or a change to the profile, the page works out the Palette's "What goes together" (`tested()`, `js/study.js:106`) in one uninterrupted piece. While that runs the page answers nothing: a tap is heard, and a scroll starts, only when it ends. `warmPairs` (`js/ui/palette.js:694`) starts it about 0.6 s after the change, in idle time, whatever tab is open; with the Palette open, `renderPairs` (`:702`) starts it 30 ms after the redraw. Only the Palette shows the result.
+- **How long** (`verify/freeze.py`: Chromium, a 390 × 844 touch window; the CPU slowdown stands in for a phone, and no real phone was measured). Each row is one repeat, 14 freezes over 9 kinds of change; load is the machine's 1-minute load on 12 cores:
+
+  | slowdown | load | Palette open | You tab open |
+  |---|---|---|---|
+  | none | 0.4–0.9 | 0.32–0.40 s | 0.21–0.26 s |
+  | 4× | 0.4–1.0 | 1.17–1.37 s | 0.80–0.97 s |
+  | 4× | 0.9–1.3 | 1.15–1.38 s | 0.81–1.01 s |
+  | 4× | 1.0–1.7 | 1.18–1.40 s | 0.80–1.09 s |
+  | 6× | 2.3–5.8 | 1.87–2.30 s | 1.30–1.47 s |
+
+  Three more repeats at 6× ran beside other work (load 1.2–16.9) and gave 1.5 to 14.6 s: what a busy machine does, not a phone's figure. With no slowdown, two repeats at higher load gave 0.32–0.39 and 0.22–0.28 s (load 0.9–7.1), and 0.31–1.50 and 0.20–0.41 s (load 5.3–11.4).
+- **Taps and scrolling wait** (the Palette's tab closed, the Dresser open). At 4×, load 0.9–1.2: a tap made as the freeze began reached the page 832–931 ms later, the length of the freeze to within 2 ms; a finger's scroll first moved the page after 844–876 ms, against 33–45 ms with no freeze. At 6×, load 2.3–2.4: taps 1.39–1.47 s, scrolling 1.37–1.42 s.
+- **What triggers it:** anything that runs the page's `update()`, not only the season: loading the page with a profile, the demo, the season, hair style, hair, eyes or skin picked by name, redness (all measured); and by the code also under-eye, undertone, vividness, the daylight tests, the white-paper switch, a colour read from a photo, the sliders, and importing a profile. Not an outfit change in the Dresser (0 freezes), nor a first visit with no profile.
+  - **Twice for a photo profile** seen for the first time: once after the change, and again when the background skin check ends and the page updates.
+  - A return to a season seen before costs it again: the result is kept for one state of the profile only.
+- **Also seen, not traced:** the change itself holds the page before this work starts, 0.06–1.12 s at 4× (load 0.4–1.7). Redness is the longest at 1.12 s, a skin picked by name 0.89–0.92 s, a season seen before 0.06–0.07 s. The fix below does not touch that.
+- **What else it does:** in the Dresser, the line under "Any colour" that says whether the colour works with the outfit is filled 120 ms after a redraw, and stays blank while this work runs. No wrong text is shown.
+- **Proposed fix, its own later release, not coded:** short slices, not a worker.
+  - The work is 407 small calls to `fitFor` for the demo, the longest 6.5 ms at 4× (load 6.4), so it can stop between calls and let the page answer. Run in the same order, with the same cache, it gives the same result; it starts again if the profile changes under it.
+  - A worker would have to load the engine and rebuild the analysis for each change, and send names and verdicts back: more code to keep in step for the same result.
+  - To prove: the trios and every stored verdict equal today's on the 288 grid skins, the demo and the owner's profile, in all four seasons; the Palette's record unchanged; no single hold by this work over 50 ms at 4×, with the load noted; and a mutation check that puts the one-piece version back and must fail.
+- **Place in the queue, proposed:** right after the tooling commit, before the interface review and the tan box. About 1 to 1.4 s at 4×, after every change and twice for a new photo, is long enough to feel broken on a phone; the change is small and shows nothing new; the browser tools will by then check it at release; and the tan box adds background work, so more updates that would each set it off.
+
+## "What goes together" keeps the opening colour of the profile shown before (found 2026-12-23, on 1.47)
+
+- **What:** the Palette's "What goes together" opens on one core colour near the face. Nobody has picked it: it is the first of the core palette. After a change of season or profile it can stay on the old profile's opening colour, so what it opens on depends on what was shown before. The page reloaded on the same profile opens on another colour.
+- **Why:** `renderPairs` (`js/ui/palette.js:714`) puts its own pick in `pairFace`, the same variable that holds a colour the person clicked (`:749`) or put near the face in the study (`:713`). At the next change the page cannot tell them apart, and keeps the colour if the new core palette has it. The code has been like this since the first public version.
+- **What is not wrong:** the marks. Whatever colour it opens on, the lists under it are worked out for the profile now shown, and the tested combinations do not depend on it. Only the opening choice is left over; clicking another colour works.
+- **How often** (`verify/pairface.js`, nothing picked, the study empty; the opening colour kept from the state before is not the one a fresh load opens on):
+
+  | change | profiles | left over |
+  |---|---|---|
+  | season to season, all 12 switches | grid, 60 skins picked by name | 0 of 720 |
+  | season to season, all 12 switches | grid, 228 photos | 96 of 2,736 (16 profiles) |
+  | season to season, all 12 switches | the demo; the owner's profile | 0 of 12; 0 of 12 |
+  | one profile replaced by another, winter | the grid and the demo, every ordered pair | 16,603 of 83,232 (20%) |
+
+  These use the skin's range as the page first shows it, before the background check has judged all of a photo's range. Whether that check ending can leave a colour over in the same way was not measured then; since measured (1.48): on the 228 photos and the demo in winter it never moves the opening colour, so in practice it does not, though it changes the palette on 96 and takes a colour out of it on 85.
+- **On the page** (Chromium, over http, the skin check finished): four profiles in winter, each replaced by each other one, against a fresh load: 6 of 12 differ. From the demo to `tools/palette.py`'s "warm, typed in" it stays on Charcoal `#3d4045`, where a fresh load opens on `#f7f6f2`.
+- **It also reached a test:** which list is drawn first depends on the machine's load, so `tools/palette.py` differed in 3 parts under load while its waits were being replaced. It now draws the demo first. That steadies the tool; it does not fix the page.
+- **To fix, in its own release (1.48, the owner's decision):** an automatic pick is worked out again for each profile; a colour picked by hand or set from the study is kept while the new palette still has it.
+- **Status, 1.48:** fixed, with the owner's refined rule. See `verify/README.md`, "verify/pairface.js".
+
+## Erasing the profile leaves the erased colouring in the browser (found 2026-12-24, on 1.48)
+
+- **What:** "Erase my profile" asks "Erase colouring and measurements?", and its tooltip says "Erases your colouring and measurements. Your outfit stays." The profile itself is emptied, but the results of the background skin check stay in the browser's local storage (`valet.exactSkin`), and each is filed under the colouring it was worked out for: the skin, hair, eyes and white paper as hex colours, grey, hair style, redness, under-eye, the daylight answers and the season. So the erased colouring can still be read there.
+- **Only for a skin read from a photo** (the demo's is one). A skin chosen by name or set by hand has no background check, so nothing is filed for it; results from an earlier photo stay.
+- **Why:** `eraseProfile` (`js/ui/main.js`) empties `V.state` and never touches the check's results. They hold the last four colourings checked. By the code, results saved by an older version are ignored but stay until the next check writes over them.
+- **Erasing while the check runs is worse:** the check isn't stopped (`checkExactSkin` returns early when there is no colouring). When it ends, it writes the erased colouring into storage, where there was none before.
+- **Seen on the page** (Chromium, over http, an invented profile): after erasing, and after a reload, the one saved result still holds the erased skin and hair; erased during the check, nothing was saved at that moment and the erased skin was saved when the check ended. Loading the demo over a profile leaves the old colouring there too, although its tooltip says it "replaces your colouring".
+- **Also left, until the page is reloaded or closed:** the photo of the face. The picture is hidden and the page says "No photo loaded", but its pixels are still in the hidden canvas and the file is still in the photo field. It is not stored, so the page's "never stored" is true.
+- **What else stays, and what the page says.** Erasing keeps the outfit, Saved outfits, My garments, My colours, the kept crops of clothes photos, the study, saved combinations, the theme colour, the period, the season, the fit mark, and what was typed on the Fit tab (garment measurements, your own garment's, and label sizes). The button names only the outfit, in a tooltip a phone does not show. How it works says "Saved outfits are part of your profile", which suggests that they go. Section 17 (Privacy) lists what is kept in the browser but leaves out My colours as such, the study, saved combinations, the Fit entries and the skin check's results; section 2 does say that the check's result is kept in the browser, not that erasing leaves it.
+- **Opening a file** keeps the same things when the file lacks them. The page names three of them (saved outfits, garments, My colours), not the study, combinations, theme, period or Fit entries.
+- **Nothing else is kept in the browser:** no IndexedDB, session storage, cookies or caches; besides the above only two marks that the welcome and the start card were seen.
+- **The other erase buttons do what they say:** Delete all (garments), Delete on a garment, a saved outfit or a colour, ✕ on a combination, Clear the study, and Forget on a photo each remove their own thing, on the page (a deleted colour's photo crop stays, in view, with its own ×). No button empties everything.
+- **Proposed fix, its own release, before the freeze fix; not coded:** erasing or replacing the profile stops a running check and removes the check's saved results; erasing also clears the hidden photo and its field; the button's question, a line under the buttons, and section 17 say plainly what stays. Tests: after erasing, no storage key holds any of the erased colours, also when erased during the check and after the demo or a file; mutation checks with each step taken out.
+- **Status, 1.49:** fixed, with Erase everything added (the owner's decision). See `verify/README.md`, "What erasing leaves in the browser". Still open: the message after opening a file names three of the things kept when the file lacks them, not the study, combinations, theme, period or Fit entries.

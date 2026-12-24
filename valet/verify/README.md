@@ -483,3 +483,137 @@ Outside the control, left for the interface review: on the Measurements tab's gu
 - `tools/fixes.py`: 180 cases, 1,452 fixes and 999 presses exactly as recorded, exit 0, in 16.2 min.
 - `tools/smoke.py` (all of it): exit 0 on both widths.
 - **`tools/flows.py` exits 1, but not because of 1.47.** Its whole walk (170 steps, 85 on each of the two widths) is the same on v1.46 and on 1.47: 0 differences. Against `tests/flows.json` all 170 steps differ, each in the text shown and none in the stored outfit, garments or saved outfits. The record was last made at 1.31 (`fde91af`, 4 December), and no release step runs `flows.py`, so wording and verdicts changed since have built up in it. This is a finding in REGISTER-PENDING. The "30 steps" given there is the tool's print limit, not the count: `flows.py` prints its first 30 differences and then how many more there are.
+
+# The browser tools wait, count and run at release (23 December 2026, no version)
+
+No page file changes. What changed is how the browser tools (`tools/`) and the record replays (`tests/`) read, report and run.
+
+**The browser tools wait for the page to finish** (`tools/settle.py`). They used to read after a fixed time, 0.1 to 1.2 s. On a busy machine that is too early: after a season switch, the line under "Any colour" in the Dresser's editor was read blank. Now each read waits until all of this holds:
+- no timer or idle work set by the page is still due;
+- What goes together is worked out for the profile and season shown. This asks for the result itself, not for the timer that starts it, so it holds however that work is cut up;
+- the background skin check is not running (where it runs: not on a page opened from a file);
+- nothing on the open tab is blank, loading or "Working out".
+
+If that never comes, the tool stops with exit code 1 and says what was still open. It never reads anyway.
+
+- **Repeated walks of `flows.py`, compared whole (170 steps each):**
+
+  | walks | how | load (12 cores) | different from a quiet walk |
+  |---|---|---|---|
+  | 10 | five at a time on 3 cores | 1.7–6.5 | 0 |
+  | 10 | six at a time on 1 core, each 5 to 10 times slower | 9.1–16.4 | 0 |
+  | 10, the old wait of 400 ms put back | five at a time on 3 cores | 2.8–4.4 | **9**, at 1 to 4 steps each, all at the two season switches |
+
+- **Sliced work.** On a page changed to do the Palette's work in 60 pieces without timers, the wait lasted to the end 4 times of 4. With the condition on the result taken out, it ended during the pieces 4 of 4.
+- **A signal that never comes:** "STOPPED … What goes together is not worked out for this profile and season. Nothing was read.", exit code 1.
+- **Changed:** `flows.py` and `smoke.py` (fixed waits throughout), `printcheck.py` (the same), `palette.py` and `fixes.py`. The last two waited for the skin check, but had fixed waits before it and read anyway after 20 s and 120 s. `palette.py` could also read wrong for another reason: What goes together keeps the colour near the face chosen for the profile before, so its record depends on the demo being drawn first, which a fixed 300 ms did not ensure. `cssusage.py` uses the walks of the other two.
+
+**The total comes first, and a cut list says so.** The first line is the total, with "showing 30 of 170" when the list is cut; `--every` prints everything.
+- **Changed:** `tools/flows.py`, `palette.py`, `fixes.py` (total last, two of them cut without a word); `tests/palette.js`, `tests/fixes.js` (total last, cut without a word); `tests/regression.js`, `tests/agree.js`, `tests/seasondoubt.js`, `tests/skinexact.js` (total first or missing, cut without a word); `tests/taste.js` (the count of moved verdicts was last).
+- **Already did it:** `tests/verdicts.js`, `fitcheck.js`, `consistency.js` and `tier4weights.js` give the count first, then examples marked "e.g.".
+- **Also fixed:** `fixes.py` paired the cases with the record's and would not have seen a missing one; `palette.py` did not look for a part gone from the page, nor compare the profile.
+- **Earlier claims checked** (this file, the register, the audit report, MAINTAINING and the revision notes): only the two about `flows.json` rested on a cut list, "30 steps" and "identical line for line", and both were corrected on 23 December. 1.45's 118 cases came from the total, and its details from the record; 1.45's 18 and 1.46's 15 palette parts were under the limit of 20.
+
+**`tests/flows.json` is re-made on 1.47,** after each of its 71 text changes since 1.31 was traced to its release with nothing left over: `verify/flows-trace.md`.
+
+**A summer photo in `smoke.py`** (also with `--summer`). A generated picture, flat patches of known colours in 0.6 of full light, is uploaded over http, once with its own white paper and once without; the paper and the cheek are clicked as a person would. The skin shown, the skin scored and the skin sent to the background check must be the same, and be the photo's:
+- with paper, the true skin `#c08e70` within 2 of 255 a channel (it comes out `#c18e70`, rounding in the file and back); without, exactly the colour in the file, `#997058`;
+- on the wide window the background's result must also equal the one worked out again from the profile shown.
+- **Mutation check:** with 1.44's fix taken out of `skinKey`, only the case without paper fails, on both windows: the page shows `#997058` and the background judges `#98705a`, the winter photo's paper applied to it.
+
+**`node tests/run.js --release` runs the four browser tools** (`smoke.py`, `flows.py`, `palette.py`, `fixes.py`) beside the 28 Node files. Each is judged by its own exit code and by its total line: nothing may differ, and it must have compared as many steps, parts or cases as the record holds (24 parts for `smoke.py`, which has no record). `--only=flows.py,units.js` runs some and records nothing.
+- **Without Playwright** or its Chromium the run fails at once, exit code 1, before the other tests start.
+- **Mutation check:** one wrong thing in each tool, on a copy: a letter added to one tested combination in `palette.json`, to one fix's label in `fixes.json` and to one line in `flows.json`, and one wrong expected text in `smoke.py`. All four were marked failed, each with exit code 1 and its count, and the run ended with exit code 1.
+- **The time:** 27.1 minutes for the whole run, 32 of 32 ticked, on 12 cores beside other work (load 0.9 at the start, 11.3 at the end). `fixes.py` took 1,626 s and `consistency.js` 1,471 s; `smoke.py` 258, `palette.py` 224 and `flows.py` 42. Without the browser tools it was 14.0 minutes for 1.47, on a quiet machine (load 0.5 to 1.1), so the two are not like for like. This run was on a copy of the tree, so it recorded no commit. Alone, `fixes.py` took 16.1 minutes (load 8.1 to 4.3), so a release run cannot be shorter than that.
+
+# verify/pairface.js: the colour near the face What goes together opens on (1.48)
+
+Until 1.48 the Palette's "What goes together" kept the colour it had opened on as if somebody had chosen it, so after a season switch or another profile it could stay on the old one's (`verify/REGISTER-PENDING.md`). No tier, mark or verdict changes in 1.48, only which colour's lists are shown first.
+
+**The rule** (`js/study.js`, `newPick`, `keepPick`, `faceFor`):
+1. With nothing chosen, the first colour of the core palette, worked out again after every change and not kept.
+2. A colour chosen by hand is kept through edits and season switches while the core palette has it.
+3. When the palette loses it, back to the automatic pick. It does not come back by itself, also when the change was made with another tab open.
+4. When the whole profile is replaced (the demo, a file, erasing: all three go through `applyState`, `js/ui/main.js`), a chosen colour is dropped.
+5. A colour put near the face in the study is followed, as before: it becomes the chosen one, and while it stays in the study it comes before the first of the palette.
+
+**Before and after** (nothing chosen, the study empty; `--old` runs 1.47's line):
+
+| change | 1.47 | 1.48 |
+|---|---|---|
+| season to season, 60 grid skins picked by name | 0 of 720 | 0 of 720 |
+| season to season, 228 grid photos | 96 of 2,736 | 0 of 2,736 |
+| season to season, the demo; the owner's profile | 0 of 12; 0 of 12 | 0 of 12; 0 of 12 |
+| one profile replaced by another, winter, the grid and the demo | 16,603 of 83,232 | 0 of 83,232 |
+
+```
+node verify/pairface.js [--old] [--profile file.json]     # about 2 minutes; counts only
+```
+
+**The tests:**
+- `tests/pairface.js` (new, Node): 18 cases over the five lines and the end of the skin check, then season switches and replaced profiles over the grid (36 of 288 profiles before a commit, all of them at release). The same cases with 1.47's line must fail, inside the test itself.
+- `tools/smoke.py --pairs` (part of `smoke.py`, so of the release run): 6 parts in Chromium, over http, on the wide window. It uses the page's own controls: the demo's button, a file opened, erasing, the season switch, redness, the chips, the study. What it compares with is a new window given the same stored profile.
+
+**The end of the background skin check.** On the grid's 228 photos and the demo, in winter, judging the whole range changes the core palette on 96 and takes a colour out of it on 85, but never moves the colour it opens on. So `smoke.py` has two cases:
+- a real one: on the photo `#ffe2d4`, Mint is chosen while the check runs and is no longer in the palette when it ends; the page goes to what a fresh load opens on;
+- a made one: the demo's real answer, with Mid grey said to be safe. The palette then opens on Mid grey and still has Charcoal, where 1.47's line stays.
+
+**Mutation checks** (`smoke.py --pairs --page`, on copies):
+
+| copy | fails | on |
+|---|---|---|
+| 1.47's page | 7 problems, 4 of 6 parts | nothing chosen (a file over the demo, its summer); a chosen colour after the demo, a file, erasing; a colour lost with another tab open; the end of the check |
+| 1.48 with 1.47's line back (the page keeps its own pick) | 2 problems, 2 parts | nothing chosen, its summer; the end of the check |
+| without the call in `applyState` | 2 problems, 1 part | a chosen colour after the demo and a file |
+| without the call in `update` | 1 problem, 1 part | a colour lost with another tab open |
+
+Following the study is the same in 1.47, so none of these breaks it; with that taken out of `faceFor`, `tests/pairface.js` fails.
+
+**The records.** Compared before anything was re-made: `flows.json` 0 differences in 170 steps; `palette.json` 9 differences in 98 parts, three in each of three colourings. `tools/palette.py` shows the demo first, so the record itself held the demo's Charcoal `#3d4045`, left over:
+
+| colouring | opened on | opens on, the first of its own palette |
+|---|---|---|
+| demo, skin set by hand | Charcoal `#3d4045` | Mid grey `#8e9196` |
+| warm, typed in | Charcoal `#3d4045` | White `#f7f6f2` |
+| deep, typed in | Charcoal `#3d4045` | Stone `#c9bfa8` |
+
+In each, the three parts are the colour (`pairFace`), its two lists (`pairLists`) and the same in the panel's text (`pairs`). The new lists equal, line for line, what the old record already held for that colour (`pairsByFace`), and the text outside them is unchanged. Nothing is left over, so the record was re-made.
+
+# What erasing leaves in the browser (1.49)
+
+Until 1.49 "Erase my profile" left the background skin check's saved results in the browser (`valet.exactSkin`), each filed under the colouring it was worked out for; so did the demo and an opened file, and a check still running saved its result afterwards. The finding is in `verify/REGISTER-PENDING.md`.
+
+**What it does now:**
+- **Erasing or replacing the profile** (`applyState`, `js/ui/main.js`) stops the check, removes every saved result and the ones in memory, and clears the photo: its pixels, the magnifier's, the marks, the file in the field. An answer already on its way from a stopped check is neither used nor saved. A season switch or an edit keeps the results. The cost: a photo profile opened again is checked again, in the background.
+- **Results left by an earlier version:** the first time the page opens, results saved by another version are removed, all of them. The profile's own could not have been used either: results count only for the version that saved them, since 1.41. So it does not need to tell whose they are.
+- **Erase everything** removes the five names in `V.STORED` (`js/ui/core.js`), one by one, never the whole storage, because other pages share the address. Then the page opens afresh. Opening the page with nothing stored now stores nothing; before, it wrote an empty profile at once. Another window with Valet open opens afresh too, since it would write its profile back at its next change.
+- **Colours from photos:** closing that window now also drops the canvas that showed the photo.
+
+**The line under the buttons** says in short what stays; its link (`#privacy`) opens section 17, which has the full list.
+
+**Tests:** `tests/stored.js` (every name a script stores under is in the list; three built-in mutations) and eight parts of `tools/smoke.py` (`--erase` alone, about 3 minutes), over http, with an invented profile whose colours are nowhere else in Valet and two entries that are not Valet's. "Left" means any of its colours in any stored value.
+
+**In Firefox** (`--erase --firefox`, Playwright's Firefox 162.0.1): the same eight parts, 0 problems. 1.48's page, erasing that keeps the results, a late answer used and no save guard fail there too. The other browser tools run in Chromium only.
+
+**Mutation checks** (`smoke.py --erase --page`, on copies; each fails, exit 1, and only in the part named):
+
+| copy | fails on |
+|---|---|
+| 1.48's page | seven of the eight parts; the eighth, a season and an edit keeping the results, was right before |
+| erasing keeps the results | Erase my profile; erased while the skin is checked |
+| the demo keeps them | the demo over a profile |
+| a file keeps them | a file over a profile |
+| a late answer is used | erased while the skin is checked: the result is saved |
+| the check is not stopped | the same: not stopped |
+| the photo is not cleared | the photo on the page |
+| results of another version stay | results left by 1.48 |
+| an edit removes the results | a season and an edit keep them |
+| a name missing from the list | Erase everything: the photo crops are left |
+| opening the page stores an empty profile | Erase everything: the profile's entry is back |
+| the whole storage emptied | Erase everything: the entries that are not Valet's are gone |
+| a save allowed before the page opens afresh | Erase everything: the profile is back |
+| the second window not told | Erase everything: its profile comes back |
+| one word of the line changed | Erase my profile: the line is not as agreed |
+| the line's link goes nowhere | the same: the Privacy section is not shown |
+| on a phone the tab bar covers the section's heading | the same, at 390 pixels only |
+| the Privacy section leaves out the Fit tab | the same: it is not named |
