@@ -20,6 +20,8 @@ Run from the project folder:          python tools/smoke.py
                                       python tools/smoke.py --erase    (only what erasing leaves; --page too)
                                       python tools/smoke.py --slices   (only What goes together worked out in slices; --page too)
                                       python tools/smoke.py --card     (only the profile card; --page too)
+                                      python tools/smoke.py --boxes    (only the colouring boxes; --page too)
+                                      python tools/smoke.py --how      (only the links to the sections of How it works; --page too)
                                       python tools/smoke.py --erase --firefox   (the same in Firefox; python -m playwright install firefox)
 Exit code 1 if there was an error, or the page never finished (tools/settle.py).
 The mutation check of the Summer skin control (1.47): on 1.46's page it must fail, for its disabled "My own"
@@ -28,6 +30,7 @@ The mutation check of the summer photo: take 1.44's fix (skinWhite, in skinKey) 
 the photo without paper must fail.
 The mutation check of the opening colour (1.48): --pairs on 1.47's page must fail.
 The mutation checks of the slices (1.50): --slices on 1.49's page must fail; the others are in verify/README.md.
+The mutation checks of 1.52: --boxes, --erase and --how on 1.51's page must fail; --boxes also puts seven faults back itself.
 """
 import json, pathlib, struct, sys, zlib
 from playwright.async_api import async_playwright
@@ -42,6 +45,8 @@ PAIRS_ONLY = '--pairs' in sys.argv
 ERASE_ONLY = '--erase' in sys.argv
 SLICES_ONLY = '--slices' in sys.argv
 CARD_ONLY = '--card' in sys.argv
+BOXES_ONLY = '--boxes' in sys.argv
+HOW_ONLY = '--how' in sys.argv
 FIREFOX = '--firefox' in sys.argv
 SKIP = r'/delete|remove|clear|reset|import|export|print|save|photo|undo|start over/i'
 
@@ -240,7 +245,7 @@ OWN = {'name': 'Invented', 'samples': MINE, 'manual': {}, 'named': {}, 'useWhite
   'fitCheck': {'kind': 'jacket', 'want': 'modern', 'mode': 'measure', 'ref': {'jacket': {'chest': '112'}}, 'sizes': {'jacket': [{'n': '50', 'v': {'chest': '114'}}]}},
   'myColours': [{'id': 'c1', 'name': 'My blue', 'hex': '#334a6b', 'paper': True, 'photo': 'p1', 'added': '2026-12-01'}],
   'garments': [{'id': 'g1', 'name': 'A shirt', 'slot': 'shirt', 'own': True, 'added': '2026-12-01', 'piece': {'hex': '#ffffff'}}]}
-STAYS = ['outfit', 'wardrobe', 'garments', 'myColours', 'study', 'combos', 'theme', 'fitCheck', 'season', 'period']   # what the line under the buttons says stays
+STAYS = ['outfit', 'wardrobe', 'garments', 'myColours', 'combos', 'theme', 'fitCheck', 'season', 'period']   # what the line under the buttons says stays
 CROPS = json.dumps([{'id': 'p1', 'added': '2026-12-01', 'crop': 'data:image/jpeg;base64,/9j/4AAQSkZJRg==', 'white': None, 'points': [{'c': 'c1', 'x': 1, 'y': 1}]}])
 OTHER = {'blog.theme': 'dark', 'valetparking': 'not Valet\'s'}
 STORE_NOW = "() => Object.fromEntries(Object.keys(localStorage).map(k => [k, localStorage.getItem(k)]))"
@@ -248,7 +253,7 @@ STORE_NOW = "() => Object.fromEntries(Object.keys(localStorage).map(k => [k, loc
 LATE = "(() => { window.__late = { stopped: 0, answers: 0 }; const W = window.Worker; window.Worker = function (u, o) { const w = new W(u, o); w.terminate = () => { window.__late.stopped++; }; w.addEventListener('message', () => setTimeout(() => { window.__late.answers++; }, 50)); return w; }; })()"
 
 # the line under the buttons, and what the Privacy section it links to must name, each thing Valet keeps
-ERASE_LINE = ('Erase my profile erases only your colouring, measurements and body shape. Everything else stays, such as your outfits, garments, colours and Fit entries. '
+ERASE_LINE = ('Erase my profile erases your colouring, measurements and body shape, and empties the study. Everything else stays, such as your outfits, garments, colours, saved combinations and Fit entries. '
               'Erase everything removes all that Valet keeps in this browser.')
 KEPT = ['colouring', 'measurements', 'body shape', 'the outfit', 'saved outfits', 'My garments', 'My colours', 'small crop', 'the study', 'saved combinations', 'theme colour',
         'Fit tab', 'the season', 'the period', 'skin check', 'the welcome']
@@ -287,7 +292,7 @@ async def erasing(browser, ctx):
     if len(p['wardrobe']) != 1 or len(left(FULL)) < 8: errs.append(f'Erasing: the profile to erase is not as meant ({len(p["wardrobe"])} outfits, {left(FULL)}), so this proves nothing')
 
     def stayed(s):
-        now = json.loads(s['valet.profile.v1']); return [f'{k} did not stay' for k in STAYS if now.get(k) != p.get(k)] + ([] if s.get('valet.photos.v1') == CROPS else ['the photo crops did not stay'])
+        now = json.loads(s['valet.profile.v1']); return [f'{k} did not stay' for k in STAYS if now.get(k) != p.get(k)] + ([] if s.get('valet.photos.v1') == CROPS else ['the photo crops did not stay']) + (['the study is not empty'] if any((now.get('study') or {}).get(k) for k in ['face', 'accent', 'below']) else [])
     others = lambda s: [f'{k}, not Valet\'s, is gone or changed' for k, v in OTHER.items() if s.get(k) != v]
     # erased: at once and after a reload; and the line under the buttons, on a phone too
     pg = await window(FULL); await twice(pg, '#clearBtn'); s = await store(pg); bad = left(s) + stayed(s) + others(s) + (['the skin check\'s results are still stored'] if checks(s) else [])
@@ -304,8 +309,27 @@ async def erasing(browser, ctx):
             await pg.evaluate("window.VAPP.showTab('you')"); await settled(pg, 'back on the You tab', skin=False)
     case('Erase my profile', bad)
     # replaced
-    pg = await window(FULL); await twice(pg, '#loadDemo'); s = await store(pg); case('the demo over a profile', left(s) + others(s))
+    pg = await window(FULL); await twice(pg, '#loadDemo'); s = await store(pg); bad = left(s) + others(s) + [x for x in stayed(s) if 'outfit' not in x and 'season' not in x]   # the demo's frames go on the outfit
+    await pg.evaluate("window.VAPP.showTab('colour')"); await settled(pg, 'the Palette', skin=False)
+    if await pg.evaluate("() => ['face', 'accent', 'below'].some(k => window.VAPP.state.study[k])"): bad.append('the study on the Palette is not empty')
+    case('the demo over a profile', bad)
     pg = await window(FULL); await file(pg, PHOTO); s = await store(pg); case('a file over a profile', left(s) + others(s))
+    # what a file lacks is kept, and the line under the buttons names exactly that (1.52)
+    note = lambda pg: pg.evaluate("() => document.querySelector('#fileNote').textContent"); few = {k: OWN[k] for k in ['samples', 'manual', 'named']}; KEPT_SAID = ' Kept from before, because the file has none: '
+    said = lambda t: t.split(KEPT_SAID)[1] if KEPT_SAID in t else ''
+    rich = dict(json.loads(FULL['valet.profile.v1']), period='1930s', season='summer', fitMark=False, study=OWN['study']); rich['outfit'] = json.loads(json.dumps(rich['outfit'])); rich['outfit']['shirt']['hex'] = '#ffffff'; bad = []
+    async def opens(what, stored, p, want, study):
+        pg = await window({'valet.profile.v1': json.dumps(stored), 'valet.welcome.v1': '1', 'valet.start.v1': '1'} if stored else {'valet.welcome.v1': '1', 'valet.start.v1': '1'}); await file(pg, p); t = await note(pg)
+        if said(t) != want or 'yours were kept' in t or not t.startswith('Opened'): bad.append(f'{what}: it says {t!r}')
+        got = await pg.evaluate("() => (window.VAPP.state.study || {}).face || null")
+        if got != study: bad.append(f'{what}: the study holds {got}, not {study}')
+        return pg
+    pg = await opens('a file with the colouring only', rich, few, 'the outfit, 1 saved outfit, 1 garment, 1 of My colours, 1 saved combination, the theme colour, what you entered on the Fit tab, the period, the season and the choice not to mark colours against the study.', None)
+    bad += [f'{k} was named but not kept' for k in STAYS + ['fitMark'] if await pg.evaluate("k => window.VAPP.state[k]", k) != rich[k]]
+    await opens('a first file, with nothing to keep', None, few, '', None)
+    await opens('a file with some of it', rich, dict(few, garments=[], combos=[], period='classic', season='winter', fitMark=True, theme='#1d2a44', outfit=rich['outfit']), '1 saved outfit, 1 of My colours and what you entered on the Fit tab.', None)
+    await opens('a file with everything', rich, dict(rich, study=dict(OWN['study'], face='#5e1f2c')), '', '#5e1f2c')
+    case('what a file lacks is kept and named', bad)
     # erased while the check runs, and its answer comes all the same
     pg = await window({k: v for k, v in FULL.items() if k != 'valet.exactSkin'}, LATE); going = await pg.evaluate("() => !!window.VAPP.skinChecking"); await twice(pg, '#clearBtn')
     stopped = await pg.evaluate("() => window.__late.stopped"); await pg.wait_for_function("() => window.__late.answers > 0", timeout=180000); await settled(pg, 'the late answer'); s = await store(pg)
@@ -536,6 +560,162 @@ async def card(browser, ctx):
     for c in contexts: await c.close()
     return errs
 
+# The colouring boxes on the You tab (1.52): every name, button, slider and picker starts from the colour the profile card
+# shows, the photo's sample corrected once by its white paper. 150 invented photos: 30 skins (each depth with each
+# undertone), 5 papers, eye and hair colours in turn. The page is asked itself; V.update is cut to the reading alone, so
+# a press does not work out the whole palette. Then the same page with each fault put back must fail (BROKEN).
+BOXES = r"""([step, papers]) => {
+  const V = VAPP, E = VENGINE, VC = window.VC, F = VDATA.features, out = {}, n = { photos: 0, corrected: 0 };
+  const bad = (k, t) => { (out[k] = out[k] || []).push(t); };
+  const lin = v => { v /= 255; return v <= .04045 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); }, gam = v => Math.round(255 * (v <= .0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - .055));
+  const cast = (h, w) => { const W = VC.hexToRgb(w).map(lin); return VC.rgbToHex(VC.hexToRgb(h).map((v, i) => Math.max(0, Math.min(255, gam(lin(v) * W[i]))))); };
+  const lch = h => VC.labToLch(VC.hexToLab(h)), hexOf = c => VC.labToHex([c[0], c[1] * Math.cos(c[2] * Math.PI / 180), c[1] * Math.sin(c[2] * Math.PI / 180)]), low = x => (x || '').toLowerCase();
+  const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)], keys = ['skin', 'hair', 'eyes'];
+  const hairs = ['#1c1613', '#3a2a20', '#6a4c39', '#8d6b4c', '#b8935f', '#d9bd8c', '#7a3a1e'], skins = [];
+  F.skin.tones.forEach(t => F.skin.depths.forEach(d => skins.push(hexOf([d.L, d.C, 57 + t.dh]))));
+  // no palette is read here, so its scores are worked out once and reused; the card's and the boxes' colours and names are real
+  const own = { scoreCached: E.scoreCached, summary: E.summary, echoes: E.echoes }, once = {};
+  Object.keys(own).forEach(k => { E[k] = function () { return k in once ? once[k] : (once[k] = own[k].apply(E, arguments)); }; });
+  const real = V.update; V.showTab('you'); V.update = () => { V.analysis = E.analyseProfile(V.state); V.renderSamplers(); };
+  const card = () => { V.renderProfileCard(); return $$('#profileCard .profile-swatches .nm').map(e => e.textContent.replace('?', '')); };
+  const open = k => { V.activeSampler = k; V.renderSamplers(); const d = $('.sampler[data-key=' + k + '] .s-fine'); d.open = true; };
+  const box = k => $('.sampler[data-key=' + k + ']');
+  // the colour after the profile is stored or saved to a file, and read back as the page reads it
+  const back = () => { const s = JSON.parse(JSON.stringify(V.state)); V.cleanProfile(s); return E.analyseProfile(s).hex; };
+  try { papers.forEach((w, wi) => skins.forEach((skin, i) => { if ((wi * 30 + i) % step.every) return;
+    const seen = { white: w, skin: cast(skin, w), hair: cast(hairs[i % 7], w), eyes: cast(F.eyes[i % F.eyes.length].hex, w) }, who = skin + ' on ' + w; n.photos++;
+    const fresh = () => { Object.assign(V.state, { samples: Object.assign({}, seen), named: {}, manual: {}, eyeName: null, note: '', useWhite: step.useWhite !== false, season: 'winter', grey: 0, hairStyle: 'short' }); V.analysis = E.analyseProfile(V.state); };
+    fresh(); const names = card(), hex = Object.assign({}, V.analysis.hex), asSet = JSON.stringify(V.state);
+    if (keys.some(k => hex[k] !== seen[k])) n.corrected++;
+    if (JSON.stringify(back()) !== JSON.stringify(hex)) bad('twice', who + ': another colour after saving and reopening');
+    keys.forEach((k, ki) => {
+      fresh(); open(k); const text = box(k).textContent, m = k === 'eyes' ? /reads as (.*?)\. Is/.exec(text) : /Closest name: (.*?)\.(?: |$|[A-Z])/.exec(text);
+      if (!m || low(m[1]) !== low(names[ki])) bad('name', who + ', ' + k + ': the box says ' + (m && m[1]) + ', the card ' + names[ki]);
+      const want = lch(hex[k]);
+      $$('.sampler[data-key=' + k + '] input[data-ax]').forEach(e => { const x = Math.max(+e.min, Math.min(+e.max, want['LCh'.indexOf(e.dataset.ax)])); if (Math.abs(+e.value - x) > 0.31) bad('slider', who + ', ' + k + ' ' + e.dataset.ax + ': starts at ' + e.value + ', the card has ' + x.toFixed(1)); });
+      const p = box(k).querySelector('input[type=color]'); if (low(p.value) !== low(hex[k])) bad('picker', who + ', ' + k + ': ' + p.value + ', the card has ' + hex[k]);
+      if (JSON.stringify(V.state) !== asSet) bad('opening', who + ', ' + k + ': opening it changed the profile');
+      // one slider moved: that value alone changes, from the corrected colour, and saving does not change it again
+      ['L', 'C', 'h'].forEach((ax, ai) => { fresh(); open(k); const e = box(k).querySelector('input[data-ax=' + ax + ']'), v = +e.value + (ax === 'C' ? 1 : 3) * (+e.value > (+e.min + +e.max) / 2 ? -1 : 1), to = want.slice(); to[ai] = v;
+        e.value = v; to[ai] = +e.value; e.dispatchEvent(new Event('input', { bubbles: true }));
+        if (V.state.samples[k] !== hexOf(to)) bad('moved', who + ', ' + k + ' ' + ax + ': ' + V.state.samples[k] + ', not ' + hexOf(to));
+        const now = E.analyseProfile(V.state).hex[k]; if (now !== hexOf(to) || back()[k] !== now) bad('twice', who + ', ' + k + ' ' + ax + ' moved: judged as ' + now + ', reopened as ' + back()[k] + ', set to ' + hexOf(to)); });
+    });
+    // a summer photo with its own paper; and in autumn the box holds the winter skin
+    const start = () => { const c = lch(E.analyseProfile(E.seasonProfile(V.state, V.state.season === 'summer' ? 'summer' : 'winter')).hex.skin); open('skin');
+      const off = $$('.sampler[data-key=skin] input[data-ax]').filter(e => Math.abs(+e.value - Math.max(+e.min, Math.min(+e.max, c['LCh'.indexOf(e.dataset.ax)]))) > 0.31); if (off.length) bad('slider', who + ', ' + V.state.season + ': ' + off.map(e => e.dataset.ax + ' ' + e.value).join(', ') + ', not ' + c.map(x => x.toFixed(1))); };
+    fresh(); V.state.summer = V.newSummer({ mode: 'own', samples: { white: '#f0e2cc', skin: cast(skin, '#f0e2cc') } }); V.state.season = 'summer'; V.analysis = E.analyseProfile(V.state); start();
+    if (JSON.stringify(back()) !== JSON.stringify(V.analysis.hex)) bad('twice', who + ', a summer photo: another colour after reopening');
+    V.state.season = 'autumn'; start(); V.state.summer = V.newSummer(); V.state.season = 'winter';
+    // the undertone and tone buttons keep the card's depth or hair colour
+    const depth = names[0].split(',')[0], tones = names[1].match(/^(ash|warm|cool|golden|red) (.*)/i);
+    F.skin.tones.forEach(t => { fresh(); open('skin'); box('skin').querySelector('[data-tone=' + t.id + ']').click(); const d = F.skin.depths.find(x => x.id === V.state.named.skin.id).name;
+      if (low(d) !== low(depth)) bad('button', who + ', ' + t.id + ': stores ' + d + ', the card says ' + depth);
+      const h = E.analyseProfile(V.state).hex.skin; if (h !== V.state.samples.skin || back().skin !== h) bad('twice', who + ', ' + t.id + ' pressed: judged as ' + h + ', reopened as ' + back().skin + ', stored ' + V.state.samples.skin); });
+    fresh(); open('hair'); const b = box('hair').querySelector('[data-tone=natural]'); if (b) { b.click(); const h = F.hair.bases.find(x => x.id === V.state.named.hair.id).name; if (low(h) !== low(tones ? tones[2] : names[1])) bad('button', who + ', hair: stores ' + h + ', the card says ' + names[1]); }
+  })); } finally { V.update = real; Object.assign(E, own); }
+  return { out, n };
+}"""
+PAPERS = ['#f4f1ec', '#ebe3d9', '#f0e2cc', '#dde4ee', '#e8e8e8']
+# each fault put back, in js/ui/you.js as the page loads it, and the kind of problem that must show
+BROKEN = [
+    ('the name from the photo as taken', 'raw ? nearestNamed(key, trueColour(key)) : null', 'raw ? nearestNamed(key, raw) : null', 'name'),
+    ('the undertone and tone buttons from it', '(st.samples[key] ? nearestNamed(key, trueColour(key)) :', '(st.samples[key] ? nearestNamed(key, st.samples[key]) :', 'button'),
+    ('the sliders from it', 'store(key).samples[key] ? trueColour(key) :', 'store(key).samples[key] ? store(key).samples[key] :', 'slider'),
+    ('the colour picker from it', "(raw ? colour : '#cccccc')", "(raw || '#cccccc')", 'picker'),
+    ('one slider setting all three', "at['LCh'.indexOf(inp.dataset.ax)] = parseFloat(inp.value);", "$$('input[data-ax]', el).forEach(function (i) { at['LCh'.indexOf(i.dataset.ax)] = parseFloat(i.value); });", 'moved'),
+    ('corrected twice where the boxes start', "function trueColour(key, season) { return E.corrected(E.seasonProfile(V.state, season || (summerOn() ? 'summer' : 'winter')), key); }",
+     "function trueColour(key, season) { const p = E.seasonProfile(V.state, season || (summerOn() ? 'summer' : 'winter')), c = E.corrected(p, key); return c && E.corrected(Object.assign({}, p, { samples: Object.assign({}, p.samples, { [key]: c }) }), key); }", 'name'),
+    ('corrected again after it was set', 'st.manual[key] = !!byHand;', 'st.manual[key] = false;', 'twice'),
+]
+async def boxes(browser, ctx):
+    errs = []; page = serve(INDEX.parent); src = (INDEX.parent / 'js/ui/you.js').read_text()
+    async def ask(step, change=None):
+        c = await browser.new_context(**ctx); pg = await c.new_page()
+        pg.on('pageerror', lambda e: errs.append('error: ' + str(e)))
+        if change: await pg.route('**/js/ui/you.js*', lambda r: r.fulfill(content_type='text/javascript', body=src.replace(change[0], change[1])))
+        await arm(pg); await pg.goto(page + '#you'); await settled(pg, 'opening the page', skin=False); r = await pg.evaluate(BOXES, [step, PAPERS]); await c.close(); return r
+    def case(what, bad): part(f'The colouring boxes: {what}, ' + (f'{len(bad)} problems' if bad else 'as it should')); errs.extend(f'The colouring boxes, {what}: {b}' for b in bad[:12])
+    r = await ask({'every': 1}); bad = [f'{k}: {t}' for k, v in r['out'].items() for t in v]
+    if r['n'] != {'photos': 150, 'corrected': 150}: bad.append(f"not the photos meant: {r['n']}")
+    case('150 photos agree with the card', bad)
+    r = await ask({'every': 5, 'useWhite': False}); bad = [f'{k}: {t}' for k, v in r['out'].items() for t in v] + ([] if r['n'] == {'photos': 30, 'corrected': 0} else [f"not the photos meant: {r['n']}"])
+    case('without the white paper', bad)
+    bad = [f'mutation check: nothing to change for {what}' for what, a, b, kind in BROKEN if src.count(a) != 1]
+    results = [] if bad else [(await ask({'every': 7}, (a, b)))['out'] for what, a, b, kind in BROKEN]
+    for (what, a, b, kind), got in zip(BROKEN, results):
+        if not got.get(kind): bad.append(f'mutation check: {what} is not caught ({ {k: len(v) for k, v in got.items()} })')
+    case(f'{len(BROKEN)} faults put back are caught', bad)
+    # the question about colours set before 1.52: only what fits the pattern is named, it is closed for good, and it changes nothing
+    seen = {'white': '#ebe3d9', 'skin': '#ddad98', 'hair': '#6a4c39', 'eyes': '#6e818d'}; skin = {'skin': {'id': 'lightmedium', 'tone': 'pink'}}; hair = {'hair': {'id': 'l4', 'tone': 'ash'}}
+    old = lambda **k: dict({'name': 'Invented', 'samples': seen, 'manual': {'skin': True}, 'named': skin, 'useWhite': True, 'season': 'winter'}, **k)
+    ON = "() => { const e = document.querySelector('#photoAsk'); return !!e && !!e.offsetParent; }"
+    SAYS = "() => { const e = document.querySelector('#photoAsk'); return e && e.offsetParent ? [...e.querySelectorAll('p')].map(p => p.textContent).join(' ') : ''; }"
+    async def window(p):
+        c = await browser.new_context(**ctx); pg = await c.new_page(); pg.on('pageerror', lambda e: errs.append('error: ' + str(e)))
+        await pg.add_init_script("if (!localStorage.length) { localStorage.setItem('valet.welcome.v1', '1'); localStorage.setItem('valet.start.v1', '1'); localStorage.setItem('valet.profile.v1', " + json.dumps(json.dumps(p)) + "); }")
+        await arm(pg); await pg.goto(page + '#you'); await settled(pg, 'opening the page', skin=False); return pg
+    async def press(pg, sel): await pg.evaluate("s => { const b = document.querySelector(s); b.click(); if (b.dataset.armed) b.click(); }", sel); await settled(pg, sel, skin=False)
+    async def file(pg, p): await pg.locator('#importInput').set_input_files({'name': 'p.json', 'mimeType': 'application/json', 'buffer': json.dumps(p).encode()}); await pg.wait_for_function("n => window.VAPP.state.name === n", arg=p['name']); await settled(pg, 'a file', skin=False)
+    async def choose(pg, key, sel): await pg.evaluate("k => document.querySelector('.sampler[data-key=' + k + '] .s-head').click()", key); await press(pg, f'.sampler[data-key={key}] {sel}')
+    SET = "() => JSON.stringify([VAPP.state.samples, VAPP.state.named, VAPP.state.eyeName])"
+    # an eye colour whose name differs with and without the paper, found with the page's own functions: its photo sample, the name each gives;
+    # and one whose name is the same with both
+    q = await window(old(named={}, manual={})); near = await q.evaluate("""() => { const E = VENGINE, w = '#dde4ee'; let agrees = null; for (const e of VDATA.features.eyes) for (let r = 60; r < 150; r += 6) for (let g = 60; g < 150; g += 6) for (let b = 60; b < 150; b += 6) {
+        const raw = '#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join(''), c = E.corrected({ samples: { white: w, eyes: raw }, useWhite: true }, 'eyes'), n = h => { const l = window.VC.hexToLab(h); return VDATA.features.eyes.map(x => [window.VC.deltaE2000(l, window.VC.hexToLab(x.hex)), x]).sort((x, y) => x[0] - y[0])[0][1]; };
+        if (n(raw).id !== n(c).id && agrees) return { raw: raw, w: w, was: n(raw), now: n(c), agrees: agrees }; if (raw !== c && n(raw).id === n(c).id) agrees = { raw: raw, id: n(raw).id }; } return null; }"""); await q.context.close()
+    bad = [] if near else ['no eye colour whose name differs: this proves nothing']
+    photoEyes = dict(seen, white=near['w'], eyes=near['raw']); nothing = 'Nothing changes unless you change it.'; cant = "Valet can't tell whether that happened here. "
+    WHY_SKIN = "Is your skin's depth right? It is set to Light medium. Before version 1.52, choosing an undertone right after a photo could set a neighbouring depth, because the white paper was left out. "
+    HAIR_NAME = 'Ash medium brown'; HAIR_TOO = f'The same could happen to your hair colour, now set to {HAIR_NAME}, if you pressed one of its tone buttons. '
+    HAIR_ONLY = f"Is your hair colour right? It is set to {HAIR_NAME}. Before version 1.52, choosing one of its tone buttons right after a photo could set a neighbouring colour, because the white paper was left out. " + cant + "If you picked the colour yourself, it is fine as it is. If you aren't sure, open the photo again, click the white paper and then your hair, and see which colour the Hair box names. " + nothing
+    SKIN_ONLY = WHY_SKIN + cant + "If you picked the depth yourself, it is fine as it is. If you aren't sure, open the photo again, click the white paper and then your cheek, and see which depth the Skin box names. " + nothing
+    BOTH = WHY_SKIN + HAIR_TOO + cant + "If you picked them yourself, they are fine as they are. If you aren't sure, open the photo again, click the white paper, your cheek and your hair, and see which names the Skin and Hair boxes give. "
+    counted = f"was suggested from the photo without counting the white paper. With it counted, your photo is closest to {near['now']['name']}. "
+    EYES_TOO = f"Your eye colour, {near['was']['name']}, {counted}If the name you chose is how your eyes look, keep it. "
+    EYES_ONLY = f"Is your eye colour right? It is set to {near['was']['name']}. Before version 1.52, that name {counted}If the name you chose is how your eyes look, it is fine as it is. If not, choose another under Eyes. " + nothing
+    two = {'skin': True, 'hair': True}; none = dict(named={}, manual={}); eyes = dict(samples=photoEyes, eyeName=near['was']['id'])
+    CASES = {
+        'skin only': (old(), SKIN_ONLY), 'hair only': (old(named=hair, manual={'hair': True}), HAIR_ONLY), 'skin and hair': (old(named=dict(skin, **hair), manual=two), BOTH + nothing), 'neither': (old(**none), ''),
+        'eyes only': (old(**dict(none, **eyes)), EYES_ONLY), 'all three': (old(named=dict(skin, **hair), manual=two, **eyes), BOTH + EYES_TOO + nothing),
+        'brows': (old(named=hair, manual={'hair': True}, hairStyle='none'), HAIR_ONLY.replace('your hair colour', 'your brow colour').replace('your hair,', 'your brows,').replace('the Hair box', 'the Brows box')),
+        'eyes confirmed as both have it': (old(**dict(none, samples=dict(photoEyes, eyes=near['agrees']['raw']), eyeName=near['agrees']['id'])), ''),
+        'eyes confirmed as the corrected photo has it': (old(**dict(none, samples=photoEyes, eyeName=near['now']['id'])), ''), 'eyes confirmed as neither has it': (old(**dict(none, samples=photoEyes, eyeName=next(x for x in ['brown', 'hazel', 'green', 'blue'] if x not in (near['was']['id'], near['now']['id'])))), ''),
+        'no white paper': (old(named=dict(skin, **hair), manual=two, samples=dict(seen, white=None)), ''), 'the correction switched off': (old(named=dict(skin, **hair), manual=two, useWhite=False), ''),
+        'everything chosen by name': (old(named=dict(skin, **hair, eyes={'id': 'grey'}), manual=dict(two, eyes=True)), ''), 'a profile made since 1.52': (old(named=dict(skin, **hair), manual=two, photoNote=[]), '')}
+    async def one(what, p, want):
+        r = await window(p); was = await r.evaluate(SET); t = await r.evaluate(SAYS); await r.context.close(); r = await window(dict(old(**none), samples={k: None for k in seen})); await file(r, dict(p, name='Opened')); u = await r.evaluate(SAYS); now = await r.evaluate(SET); await r.context.close()
+        return ([f'{what}: it says {t!r}'] if t != want else []) + ([f'{what}, opened from a file: it says {u!r}'] if u != want else []) + ([f'{what}: something was changed'] if json.loads(was)[1:] != json.loads(now)[1:] or json.loads(now)[0] != p['samples'] else [])
+    for what, (p, want) in CASES.items(): bad += await one(what, p, want)
+    # what takes it away: closing it, or setting that feature again; an undertone or tone alone keeps the depth or colour, so it stays
+    pg = await window(CASES['skin and hair'][0]); await press(pg, '#season button[data-season=summer]'); bad += ['in summer it does not ask about the hair alone'] if await pg.evaluate(SAYS) != HAIR_ONLY else []
+    await press(pg, '#season button[data-season=winter]'); await choose(pg, 'skin', '[data-tone=golden]'); await pg.reload(); await settled(pg, 'a reload', skin=False); bad += ['an undertone alone, or a reload, took it away'] if await pg.evaluate(SAYS) != BOTH + nothing else []
+    await choose(pg, 'skin', '[data-pick=light]'); bad += ['the depth picked again, it does not ask about the hair alone'] if await pg.evaluate(SAYS) != HAIR_ONLY else []
+    await choose(pg, 'hair', '[data-pick=l4]'); bad += ['still asked after both were set again'] if await pg.evaluate(ON) else []; await pg.context.close()
+    pg = await window(CASES['eyes only'][0]); await choose(pg, 'eyes', f"[data-pick={near['now']['id']}]"); bad += ['still asked after the eyes were named again'] if await pg.evaluate(ON) else []; await pg.context.close()
+    pg = await window(CASES['all three'][0]); was = await pg.evaluate(SET); await press(pg, '#photoAskClose') if await pg.evaluate(ON) else None; gone = [await pg.evaluate(ON)]; await pg.reload(); await settled(pg, 'a reload', skin=False); gone.append(await pg.evaluate(ON)); same = await pg.evaluate(SET) == was
+    await file(pg, old(name='Another')); gone.append(await pg.evaluate(ON)); await press(pg, '#clearBtn'); await file(pg, old(name='A third')); gone.append(await pg.evaluate(ON)); await pg.context.close()
+    bad += ([f'closed, it came back (at once, after a reload, with an old file, after erasing: {gone})'] if any(gone) else []) + ([] if same else ['closing it changed the profile'])
+    r = await window(old(**dict(none, photoNote=[]))); await choose(r, 'skin', '[data-tone=pink]'); await choose(r, 'hair', '[data-tone=ash]'); bad += ['asked after buttons pressed in this version'] if await r.evaluate(ON) or not await r.evaluate("() => !!VAPP.state.named.skin && !!VAPP.state.named.hair") else []; await r.context.close()
+    case('the question about colours set before 1.52', bad)
+    return errs
+
+async def headings(pg, name):
+    errs = []; done = lambda: settled(pg, name + ', How it works', skin=False)
+    # How it works: every link in the contents shows its section from the heading, below the tabs (1.52)
+    await pg.evaluate("document.querySelector('.tabs [data-tab=how]').click()"); await done()
+    hid = []; links = await pg.evaluate("() => [...document.querySelectorAll('#howToc a[href^=\"#\"]')].map(a => a.getAttribute('href'))")
+    for h in links:
+        await pg.evaluate("h => document.querySelector('#howToc a[href=\"' + h + '\"]').click()", h); await done()
+        for _ in range(40):   # a smooth scroll is still moving
+            y = await pg.evaluate("() => scrollY"); await pg.wait_for_timeout(60)
+            if y == await pg.evaluate("() => scrollY"): break
+        ok = await pg.evaluate("h => { const s = document.querySelector(h), e = s.matches('h2,h3') ? s : s.querySelector('h2,h3') || s, r = e.getBoundingClientRect(), at = document.elementFromPoint(r.left + 5, r.top + 3); return r.top > -1 && r.top < innerHeight && !!at && (at === e || e.contains(at)); }", h)
+        if not ok: hid.append(h)
+    if hid or len(links) < 20: errs.append(f'{name}: How it works: {len(hid)} of {len(links)} links hide the heading: ' + ', '.join(hid[:5]))
+    part(f'{name}: How it works, {len(links)} links to a section, {len(hid)} with the heading hidden')
+    return errs
+
 async def run(browser, name, ctx):
     c = await browser.new_context(**ctx); pg = await c.new_page(); errs = []
     done = lambda: settled(pg, f'{name}, after a click')   # every read waits for the page to finish (tools/settle.py), never a fixed time
@@ -620,6 +800,7 @@ async def run(browser, name, ctx):
             if (b && !%s.test(b.textContent || '')) b.click(); }""" % SKIP, i)
         await done()
     part(f'{name}: Fit, {k} buttons')
+    errs += await headings(pg, name)
     await c.close()
     return errs
 
@@ -629,11 +810,13 @@ async def main():
     async with async_playwright() as p:
         b = await (p.firefox if FIREFOX else p.chromium).launch()
         if not SUMMER_ONLY:   # on one window only: nothing in the first two depends on the width
-            for only, c, view in [(PAIRS_ONLY, pair_face, 0), (ERASE_ONLY, erasing, 0), (SLICES_ONLY, slicing, 1), (CARD_ONLY, card, 0)]:
-                if not only and (PAIRS_ONLY or ERASE_ONLY or SLICES_ONLY or CARD_ONLY): continue
+            for only, c, view in [(PAIRS_ONLY, pair_face, 0), (ERASE_ONLY, erasing, 0), (SLICES_ONLY, slicing, 1), (CARD_ONLY, card, 0), (BOXES_ONLY, boxes, 0)]:
+                if not only and (PAIRS_ONLY or ERASE_ONLY or SLICES_ONLY or CARD_ONLY or BOXES_ONLY or HOW_ONLY): continue
                 try: errs += await c(b, VIEWS[view][1])
                 except NotSettled as e: errs.append(str(e))
-        for name, ctx in [] if PAIRS_ONLY or ERASE_ONLY or SLICES_ONLY or CARD_ONLY else VIEWS:
+        for name, ctx in [] if PAIRS_ONLY or ERASE_ONLY or SLICES_ONLY or CARD_ONLY or BOXES_ONLY else VIEWS:
+            if HOW_ONLY:
+                c = await b.new_context(**ctx); pg = await c.new_page(); await arm(pg); await pg.goto(PAGE); await settled(pg, 'opening the page', skin=False); await pg.evaluate(NO_WINDOWS); errs += await headings(pg, name); await c.close(); continue
             errs += await run(b, name, ctx)
             try: errs += await summer_photo(b, name, ctx)
             except NotSettled as e: errs.append(str(e))   # the problems found before it are still listed
