@@ -91,6 +91,8 @@ interface ValetApp {
   STORED: string[];
   stored?: boolean;
   erased?: boolean;
+  /** What goes together is being worked out (palette.js, 1.50): the browser tools wait for it */
+  pairsWorking?: boolean;
   dropPairPick: any;
   keepPairPick: any;
   esc: any;
@@ -114,7 +116,9 @@ interface ValetApp {
   onYou: any;
   renderHair: any;
   renderMeasures: any;
+  profileCardLater: any;
   renderProfileCard: any;
+  showProfileCard: any;
   renderProportion: any;
   renderSamplers: any;
   renderSeason: any;
