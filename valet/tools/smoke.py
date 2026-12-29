@@ -22,7 +22,11 @@ Run from the project folder:          python tools/smoke.py
                                       python tools/smoke.py --card     (only the profile card; --page too)
                                       python tools/smoke.py --boxes    (only the colouring boxes; --page too)
                                       python tools/smoke.py --words    (only the words beside a colour and the reasons they open; --page too)
+                                      python tools/smoke.py --offers   (only the colours the Dresser offers; --page too)
+                                      python tools/smoke.py --sorted   (only the colour list by reason; --page too)
+                                      python tools/smoke.py --marks    (only the pieces' marks after a daylight test; --page too)
                                       python tools/smoke.py --how      (only the links to the sections of How it works; --page too)
+                                      python tools/smoke.py --settle   (only the wait for the background skin check; --page too)
                                       python tools/smoke.py --erase --firefox   (the same in Firefox; python -m playwright install firefox)
 Exit code 1 if there was an error, or the page never finished (tools/settle.py).
 The mutation check of the Summer skin control (1.47): on 1.46's page it must fail, for its disabled "My own"
@@ -34,14 +38,15 @@ The mutation checks of the slices (1.50): --slices on 1.49's page must fail; the
 The mutation checks of 1.52: --boxes, --erase and --how on 1.51's page must fail; --boxes also puts seven faults back itself.
 The mutation checks of 1.53: --words puts thirteen faults back itself.
 """
-import asyncio, json, pathlib, struct, sys, zlib
+import asyncio, json, pathlib, struct, sys, time, zlib
 from playwright.async_api import async_playwright
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from settle import arm, settled, serve, NotSettled, run as run_tool
+from settle import arm, settled, skin_over, serve, NotSettled, run as run_tool
 
 INDEX = pathlib.Path(sys.argv[sys.argv.index('--page') + 1]).resolve() if '--page' in sys.argv else pathlib.Path(__file__).resolve().parent.parent / 'index.html'
 PAGE = INDEX.as_uri()
+SETTLE_ONLY = '--settle' in sys.argv
 SUMMER_ONLY = '--summer' in sys.argv
 PAIRS_ONLY = '--pairs' in sys.argv
 ERASE_ONLY = '--erase' in sys.argv
@@ -50,6 +55,9 @@ CARD_ONLY = '--card' in sys.argv
 BOXES_ONLY = '--boxes' in sys.argv
 HOW_ONLY = '--how' in sys.argv
 WORDS_ONLY = '--words' in sys.argv
+OFFERS_ONLY = '--offers' in sys.argv
+SORTED_ONLY = '--sorted' in sys.argv
+MARKS_ONLY = '--marks' in sys.argv
 FIREFOX = '--firefox' in sys.argv
 SKIP = r'/delete|remove|clear|reset|import|export|print|save|photo|undo|start over/i'
 
@@ -335,7 +343,7 @@ async def erasing(browser, ctx):
     case('what a file lacks is kept and named', bad)
     # erased while the check runs, and its answer comes all the same
     pg = await window({k: v for k, v in FULL.items() if k != 'valet.exactSkin'}, LATE); going = await pg.evaluate("() => !!window.VAPP.skinChecking"); await twice(pg, '#clearBtn')
-    stopped = await pg.evaluate("() => window.__late.stopped"); await pg.wait_for_function("() => window.__late.answers > 0", timeout=180000); await settled(pg, 'the late answer'); s = await store(pg)
+    stopped = await pg.evaluate("() => window.__late.stopped"); await skin_over(pg, 'the late answer', "() => window.__late.answers > 0"); await settled(pg, 'the late answer'); s = await store(pg)
     case('erased while the skin is checked', left(s) + ([] if going else ['no check was running, so this proves nothing']) + ([] if stopped else ['the check was not stopped']) + (['a result was saved'] if 'valet.exactSkin' in s else []))
     # the photo on the page
     PIXELS = "() => ['photoCanvas', 'loupe'].map(i => { const c = document.getElementById(i); return c.width && c.height ? [...c.getContext('2d').getImageData(0, 0, c.width, c.height).data].some(x => x) : false; }).concat(document.querySelector('#photoInput').files.length > 0, !document.querySelector('#canvasWrap').hidden)"
@@ -494,7 +502,7 @@ async def slicing(browser, ctx):
     case('changed on another tab', bad)
     # the background skin check ends: the lists stay, under the Palette's line, and change once
     pg = await window(first=ANSWER); await pg.evaluate("document.querySelector('#welcomeDemo').click()"); was = await opened(pg, skin=False); await hold(pg); going = await pg.evaluate("() => !!window.VAPP.skinChecking"); bad = []
-    await pg.wait_for_function("() => !window.VAPP.skinChecking", timeout=180000); seen = await rest(pg, 'the check\'s answer'); f = await fresh(pg, 'after the check'); ran = await pg.evaluate("window.__gate.ran")
+    await skin_over(pg, 'the end of the check'); seen = await rest(pg, 'the check\'s answer'); f = await fresh(pg, 'after the check'); ran = await pg.evaluate("window.__gate.ran")
     if not going or ran < 4 or not any(s['busy'] for s in seen): bad.append(f'the check was over before ({not going}) or the work was not seen ({ran} slices), so this proves nothing')
     if was['says'] != 'checking': bad.append('nothing says that the check is running')
     if was['lists'] == seen[-1]['lists']: bad.append('the answer changes nothing, so this proves nothing')
@@ -503,7 +511,7 @@ async def slicing(browser, ctx):
     if not same(seen[-1], f) or seen[-1]['says']: bad.append('it does not end as a fresh load does')
     if seen[-1]['heard'] != 'What goes together is worked out again for your exact skin.': bad.append(f"a screen reader hears {seen[-1]['heard']!r}")
     # and with a tap in between: the new colour is marked at once, the Palette's line stays until the combinations are new too
-    pg = await window(first=ANSWER); await pg.evaluate("document.querySelector('#welcomeDemo').click()"); was = await opened(pg, skin=False); await hold(pg); await pg.wait_for_function("() => !window.VAPP.skinChecking", timeout=180000); await step(pg, 3)
+    pg = await window(first=ANSWER); await pg.evaluate("document.querySelector('#welcomeDemo').click()"); was = await opened(pg, skin=False); await hold(pg); await skin_over(pg, 'the end of the check, held'); await step(pg, 3)
     h = [x for x in await pg.evaluate(FACES) if x != was['on'] and x != GREY][-1]; await pg.evaluate(FACE, h); a = await now(pg); seen = await rest(pg, 'a tap after the check')
     if a['on'] != h or any(s['says'] != 'checking' for s in [a] + seen if s['busy']) or seen[-1]['says'] or seen[-1]['on'] != h or seen[-1]['trios'] != f['trios']: bad.append('a colour tapped before the new lists are ready: it is not marked at once, or the end is wrong')
     case('the skin check ends', bad)
@@ -764,7 +772,7 @@ WORDS = r"""async () => {
     // the marks in the list are each colour's own, whatever the piece worn is marked with
     const mark = e => { const c = getComputedStyle(e, '::before').content; return c === 'none' || c === 'normal' ? '' : c.replace(/"/g, ''); }, piece = $('.ov-piece[data-k=shirt]');
     if (/ st-(out|care)/.test(piece.className)) n.marked = (n.marked || 0) + 1;
-    const off = $$('.ov-editor .swatch').filter(x => mark(x.querySelector('.chip')) !== (x.classList.contains('fit-care') ? '!' : ''));
+    const off = $$('.ov-editor .swatch').filter(x => mark(x.querySelector('.chip')) !== (x.classList.contains('fit-care') && !x.closest('.lib-group') ? '!' : ''));   // in the library its group says it (1.55)
     if (off.length) bad('marks', 'with ' + nameOf(h) + ' worn, ' + off.length + ' colours carry a mark that is not theirs, such as ' + mark(off[0].querySelector('.chip')) + ' on ' + off[0].title);
     const at = V.analysis, d = want(h).d, row = $('.ov-piece[data-k=shirt] .g-text .dw'); if (!!row !== !!d) bad('word', 'the shirt\'s row, ' + nameOf(h)); }
   if (!(n.marked > 1)) bad('marks', 'no shirt that breaks and one that bends a rule was worn: this proves nothing');
@@ -811,6 +819,7 @@ async def message(browser, change=None):
     await pg.add_init_script("Object.defineProperty(window, 'Worker', { value: undefined }); if (!localStorage.length) { localStorage.setItem('valet.welcome.v1', '1'); localStorage.setItem('valet.start.v1', '1'); localStorage.setItem('valet.profile.v1', " + json.dumps(json.dumps(MAN)) + "); }")
     await arm(pg); await pg.goto(serve(INDEX.parent) + '#outfit'); await settled(pg, 'the Dresser', skin=False)
     async def tap(sel):
+        await pg.evaluate("s => { const e = document.querySelector(s), g = e && e.closest('.lib-group'); if (g && !g.open) g.querySelector('summary').click(); }", sel) if sel.startswith('.ov-editor .swatches') else None   # its group may be folded (1.55)
         await pg.locator(sel).first.tap(timeout=8000); await settled(pg, sel, skin=False)
     async def wear(slot, hexa):   # the piece in this colour, closed, and its message shown by a tap
         await pg.evaluate("([k, h]) => { const p = VAPP.state.outfit[k]; p.on = true; p.hex = h; VAPP.update(); const o = document.querySelector('.ov-piece.open .ov-pick'); if (o) o.click(); }", [slot, hexa]); await settled(pg, 'wearing it', skin=False)
@@ -875,21 +884,300 @@ async def words(browser, ctx):
     case(f'on touch, the message about a piece after {n} kinds of change, {len(TIP_BROKEN)} faults put back', bad)
     return errs
 
-async def headings(pg, name):
-    errs = []; done = lambda: settled(pg, name + ', How it works', skin=False)
-    # How it works: every link in the contents shows its section from the heading, below the tabs (1.52)
-    await pg.evaluate("document.querySelector('.tabs [data-tab=how]').click()"); await done()
-    hid = []; links = await pg.evaluate("() => [...document.querySelectorAll('#howToc a[href^=\"#\"]')].map(a => a.getAttribute('href'))")
-    for h in links:
-        await pg.evaluate("h => document.querySelector('#howToc a[href=\"' + h + '\"]').click()", h); await done()
-        for _ in range(40):   # a smooth scroll is still moving
-            y = await pg.evaluate("() => scrollY"); await pg.wait_for_timeout(60)
-            if y == await pg.evaluate("() => scrollY"): break
-        ok = await pg.evaluate("h => { const s = document.querySelector(h), e = s.matches('h2,h3') ? s : s.querySelector('h2,h3') || s, r = e.getBoundingClientRect(), at = document.elementFromPoint(r.left + 5, r.top + 3); return r.top > -1 && r.top < innerHeight && !!at && (at === e || e.contains(at)); }", h)
-        if not ok: hid.append(h)
-    if hid or len(links) < 20: errs.append(f'{name}: How it works: {len(hid)} of {len(links)} links hide the heading: ' + ', '.join(hid[:5]))
-    part(f'{name}: How it works, {len(links)} links to a section, {len(hid)} with the heading hidden')
+# The colours the Dresser offers (1.54): with ten outfits worn by the invented man (shirt, jacket, trousers, tie), "Swap for" and
+# "… as trousers instead" in the verdict and "Suggested for this outfit" in the editor hold what js/dress.js and js/suggest.js say
+# (tests/offers.js checks those by trying every colour), and none breaks a rule another colour would keep. Then the page of 1.53,
+# one place at a time, must fail.
+OFFERS = r"""async () => {
+  const V = VAPP, E = VENGINE, X = VDRESS, out = [], W = () => window.__settle.done('the colours offered'), $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+  const n = { swap: 0, none: 0, lower: 0, nolower: 0, sug: 0 }, hex = x => VDATA.colours.find(c => c.name === x).hex;
+  V.showTab('outfit'); await W();
+  for (const wear of ['Tomato, Navy, Mid grey', 'Cobalt, Navy, Khaki', 'Cream, Navy, Mid grey', 'Camel, French blue, Rose, Light blue', 'Sage, Saffron, Burgundy, Orange', 'Greige, Olive, Emerald, Cream', 'Dusty pink, Emerald, Cobalt, Ochre', 'Apricot, Rust, French blue, Tomato', 'Midnight, Saffron, Claret, Écru', 'Royal blue, Orange, Duck egg, Salmon']) {
+    const [s, j, t, tie] = wear.split(', '), o = V.state.outfit; o.jacket.on = true; o.tie.on = !!tie; o.shirt.hex = hex(s); o.jacket.hex = hex(j); o.trousers.hex = hex(t); if (tie) o.tie.hex = hex(tie); V.update(); await W();
+    const eo = VWARD.engineOutfit(), a = V.analysis, cl = E.skinClashes(eo, a, E.checkOutfit(eo, a)), at = wear + ': ';
+    cl.forEach((c, i) => {
+      const li = $$('.ov-clash li')[i], b = li.querySelector('[data-act=swap]'), l = li.querySelector('[data-act=lower]'), f = E.fitFor(eo, a, c.slot), want = X.offerFor(eo, a, c.slot);
+      if ((b ? b.dataset.hex : null) !== (want ? want.hex : null)) out.push('swap: ' + at + 'the ' + c.slot + ' is offered ' + (b ? b.textContent : 'nothing') + ', not ' + (want ? want.name : 'nothing'));
+      if (b && f.judge(b.dataset.hex, '').state !== 'ok' && f.n.ok) out.push('swap: ' + at + b.textContent + ' does not work, and another colour does');
+      b ? n.swap++ : n.none++;
+      if (c.kind === 'small' || c.slot === 'trousers' || c.patterned) return;
+      const w = X.lowerFor(eo, a, c.slot); l ? n.lower++ : n.nolower++;
+      if ((l ? l.dataset.hex : null) !== (w ? w.hex : null)) out.push('lower: ' + at + 'as trousers gives the ' + c.slot + ' ' + (l ? l.dataset.hex : 'nothing') + ', not ' + (w ? w.name : 'nothing'));
+    });
+    for (const k of ['shirt', 'jacket']) {
+      const p = $('.ov-piece[data-k=' + k + ']'); if (!p.classList.contains('open')) { p.querySelector('.ov-pick').click(); await W(); }
+      const f = E.fitFor(eo, a, k), got = $$('.sug-row .sug').map(b => b.dataset.hex), want = E.suggest(eo, a, k, 8, q => f.judge(q.hex, q.name).state !== 'out').map(q => q.hex); n.sug += got.length;
+      if (got.join() !== want.join()) out.push('editor: ' + at + got.length + ' suggested for the ' + k + ', not ' + want.length);
+      if (got.some(h => f.judge(h, '').state === 'out')) out.push('editor: ' + at + 'suggests a colour that breaks a rule');
+    }
+  }
+  // a contrast collar (1.58): the button gives it another colour, the shirt keeps its own, nothing is offered as trousers, and Undo brings it back
+  { const o = V.state.outfit; o.tie.on = false; o.jacket.on = true; o.jacket.hex = hex('Mid grey'); o.trousers.hex = hex('Navy');
+    for (const wear of ['White, Orange', 'Sky blue, Tomato', 'Navy, Orange']) {
+      const [s, k] = wear.split(', '), at = 'collar: ' + wear + ' collar: '; o.shirt.kind = 'shirt'; o.shirt.hex = hex(s); o.shirt.collarHex = hex(k); V.update(); await W();
+      const at0 = JSON.stringify(V.state.outfit.shirt), eo = VWARD.engineOutfit(), cl = E.skinClashes(eo, V.analysis, E.checkOutfit(eo, V.analysis)), i = cl.findIndex(c => c.collar), want = X.collarFor(eo, V.analysis), li = $$('.ov-clash li')[i];
+      if (i < 0) { out.push(at + 'does not clash, so this proves nothing'); continue; }
+      const b = li.querySelector('[data-act=swap]'); if (li.querySelector('[data-act=lower]')) out.push(at + 'the collar is offered as trousers');
+      if ((b ? b.dataset.hex : null) !== (want ? want.hex : null)) { out.push(at + 'offered ' + (b ? b.textContent : 'nothing') + ', not ' + (want ? want.name : 'nothing')); continue; }
+      if (!b) continue; n.collar = (n.collar || 0) + 1; b.click(); await W();
+      const x = V.state.outfit.shirt, e2 = VWARD.engineOutfit();
+      if (x.hex !== hex(s)) out.push(at + 'the shirt changed too');
+      if ((x.collarHex || x.hex).toLowerCase() !== want.hex.toLowerCase() || want.own && x.collarHex) out.push(at + 'the collar is ' + x.collarHex + ', not ' + want.name);
+      if (E.skinClashes(e2, V.analysis, E.checkOutfit(e2, V.analysis)).some(c => c.collar)) out.push(at + 'still clashes after ' + b.textContent);
+      $('#ovUndo').click(); await W(); if (JSON.stringify(V.state.outfit.shirt) !== at0) out.push(at + 'Undo does not bring it back');
+    }
+  }
+  // the light-dark step under a contrast collar (1.59): the button beside it changes the collar, never the shirt, and the step is mended
+  { const o = V.state.outfit; o.tie.on = false; o.jacket.on = true;
+    for (const wear of ['Navy, White', 'Mid grey, Sky blue', 'Charcoal, White']) {
+      const [k, s] = wear.split(', '), at = 'step: ' + k + ' collar and jacket, ' + s + ' shirt: '; o.shirt.kind = 'shirt'; o.shirt.hex = hex(s); o.shirt.collarHex = hex(k); o.jacket.hex = hex(k); V.update(); await W();
+      const low = () => E.checkOutfit(VWARD.engineOutfit(), V.analysis).find(c => c.id === 'step' && c.score < 0.85), st = low(); if (!st) { out.push(at + 'the step is not held against it, so this proves nothing'); continue; }
+      const want = X.collarFor(VWARD.engineOutfit(), V.analysis, 'step'), li = $$('#tab-outfit li').find(l => /^Light-dark step/.test((l.querySelector('.ck-text') || l).textContent.trim()) || l.textContent.includes(st.text.slice(0, 60)));
+      const b = li && [...li.querySelectorAll('[data-c][data-f]')].find(b => / collar$|own colour$| shirt$/.test(b.textContent.trim()));
+      if (!!b !== !!want) { out.push(at + (b ? 'offers ' + b.textContent.trim() : li ? 'offers no collar' : 'the check is not on the page')); continue; }
+      if (!b) continue; n.step = (n.step || 0) + 1; b.click(); await W();
+      if (V.state.outfit.shirt.hex !== hex(s)) out.push(at + b.textContent.trim() + ' changed the shirt');
+      if (low()) out.push(at + 'the step is as it was after ' + b.textContent.trim());
+    }
+  }
+  // More colours (1.59): beside a clashing collar it opens the editor at the collar's colours, beside a clashing shirt at the top of the piece
+  { const o = V.state.outfit, seen = e => { const r = e.getBoundingClientRect(), q = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return r.top >= 0 && r.bottom <= innerHeight && !!q && (q === e || e.contains(q)); };
+    o.jacket.hex = hex('Mid grey'); o.trousers.hex = hex('Navy');
+    for (const [s, k] of [['White', 'Orange'], ['Tomato', '']]) {
+      const at = 'more: ' + s + ' shirt' + (k ? ', ' + k + ' collar: ' : ': '); o.shirt.hex = hex(s); if (k) o.shirt.collarHex = hex(k); else delete o.shirt.collarHex; V.update(); await W();
+      if ($('.ov-piece.open')) { $('.ov-piece.open .ov-pick').click(); await W(); }
+      const eo = VWARD.engineOutfit(), i = E.skinClashes(eo, V.analysis, E.checkOutfit(eo, V.analysis)).findIndex(c => c.slot === 'shirt' && c.collar === !!k), b = i < 0 ? null : $$('.ov-clash li')[i].querySelector('[data-act=open]');
+      if (!b) { out.push(at + 'no button, so this proves nothing'); continue; }
+      b.focus(); b.click(); await W();
+      const p = $('.ov-piece[data-k=shirt]'), any = p.querySelector('.collar-any'), row = any && any.closest('.kind-row'), there = () => k ? !!row && seen(any) && row.contains(document.activeElement) : Math.abs(p.getBoundingClientRect().top) < 90;
+      for (let t = 0; t < 150 && !there(); t++) await window.__settle.sleep(40);
+      if (!p.classList.contains('open')) out.push(at + 'the editor did not open');
+      if (!there()) out.push(at + (k ? 'the collar\'s colours are at ' + Math.round(any.getBoundingClientRect().top) + ' px of ' + innerHeight + ', with the keyboard on ' + (document.activeElement.className || document.activeElement.tagName) : 'the piece is at ' + Math.round(p.getBoundingClientRect().top) + ' px')); else n.more = (n.more || 0) + 1;
+    }
+  }
+  // a collar in the shirt's own colour goes with the shirt (1.60), by each way to choose it; a contrast collar stays, also by way of a shirt of its colour
+  { const o = V.state.outfit, white = hex('White'), sh = () => V.state.outfit.shirt, pickShirt = async h => { $('.ov-editor .swatch[data-hex="' + h + '" i]').click(); await W(); };
+    const editor = async () => { if (!$('.ov-piece[data-k=shirt]').classList.contains('open')) { $('.ov-piece[data-k=shirt] .ov-pick').click(); await W(); } };
+    const ways = { 'the White button': async () => $('.collar-col[data-ccol="#f7f6f2"]').click(), 'any colour': async () => { const c = $('.collar-any'); c.value = sh().hex; c.dispatchEvent(new Event('change')); } };
+    for (const [w, go] of Object.entries(ways)) {
+      const at = 'follow: ' + w + ': '; o.tie.on = false; o.jacket.on = true; o.jacket.hex = hex('Cream'); o.shirt.hex = white; delete o.shirt.collarHex; V.update(); await W(); await editor(); await go(); await W();
+      if (!/shirt's own colour/.test(($('.ov-note') || {}).textContent)) out.push(at + 'it is not said that the collar is in the shirt\'s own colour');
+      const low = () => E.checkOutfit(VWARD.engineOutfit(), V.analysis).find(c => c.id === 'step' && c.score < 0.85), li = low() && $$('#tab-outfit li').find(l => l.textContent.includes(low().text.slice(0, 60))), b = li && [...li.querySelectorAll('[data-c][data-f]')].find(b => / shirt$/.test(b.textContent.trim()));
+      if (!b) { out.push(at + 'no shirt offered under the step, so this proves nothing'); continue; }
+      const t = b.textContent.trim(); b.click(); await W(); n.follow = (n.follow || 0) + 1;
+      if (sh().hex.toLowerCase() === white) out.push(at + t + ' did not change the shirt');
+      if (sh().collarHex) out.push(at + 'the collar stays ' + sh().collarHex + ' after ' + t);
+      if (low()) out.push(at + 'the step is as it was after ' + t);
+    }
+    // a contrast collar, the shirt changed to its colour and on
+    { o.shirt.hex = hex('Sky blue'); delete o.shirt.collarHex; V.update(); await W(); await editor(); await ways['the White button'](); await W(); const was = sh().collarHex; await pickShirt(white); await pickShirt(hex('Navy'));
+      if (!was || sh().collarHex !== was || sh().hex !== hex('Navy')) out.push('stays: a white collar on a sky blue shirt is ' + sh().collarHex + ' after a white and a navy shirt'); else n.stays = 1; }
+    // the form in My garments: saved, and then its colour changed
+    { const at = 'garment: ', set = async (k, h) => { const e = $('#clEdit [data-col=' + k + ']'); e.value = h; e.dispatchEvent(new Event('change')); await W(); }, find = h => [...$('#clEdit [data-col=hex]').options].find(q => q.value.toLowerCase() === h.toLowerCase()).value;
+      $('.dr-views [data-view=garments]').click(); await W(); const add = $('#clAdd') || $$('[data-gadd], #tab-outfit button').find(b => /add a garment/i.test(b.textContent)); add.click(); await W();
+      const slot = $('#clEdit [data-f=slot]'); slot.value = 'shirt'; slot.dispatchEvent(new Event('change')); await W(); await set('hex', find(white)); await set('collar', find(white)); await set('hex', find(hex('Navy')));
+      const c = $('#clEdit [data-col=collar]').value; if (c) out.push(at + 'the collar stays ' + c); 
+      await set('collar', find(white)); await set('hex', find(white)); await set('hex', find(hex('Navy'))); const d = $('#clEdit [data-col=collar]').value; if (d.toLowerCase() !== white) out.push(at + 'a white collar given to a navy shirt is ' + (d || 'gone')); n.form = 1;
+      $('#clEdit [data-ecancel]').click(); await W(); $('.dr-views [data-view=outfit]').click(); await W(); }
+  }
+  if (!n.swap || !n.none || !n.lower || !n.sug || !n.collar || !n.step || (n.more !== 2 || n.follow !== 2 || !n.stays || !n.form) && !out.length) out.push('nothing offered: this proves nothing');
+  return { out, n };
+}"""
+OFFERS_BROKEN = [
+    ('Swap for without asking whether it fits, as until 1.53', 'js/ui/dresser.js', 'X.offerFor(o, a, c.slot, fitOf(c.slot, a, o))', 'E.suggest(o, a, c.slot, 1)[0]', 'swap'),
+    ('a body colour for a clashing collar, as until 1.57', 'js/ui/dresser.js', 'c.collar ? X.collarFor(o, a) : X.offerFor', 'X.offerFor', 'collar'),
+    ('the collar\'s colour given to the shirt', 'js/ui/dresser.js', "if (act === 'swap' && c.collar) {", "if (act === 'swap' && false) {", 'collar'),
+    ('a clashing collar offered as trousers, as until 1.57', 'js/ui/dresser.js', "lower = !c.collar && c.kind", "lower = c.kind", 'collar'),
+    ('a body colour for the light-dark step, as until 1.58', 'js/dress.js', "const step = c.id === 'step'", "const step = false && c.id === 'step'", 'step'),
+    ('More colours beside a collar opening at the shirt, as until 1.58', 'js/ui/dresser.js', 'openAt(c.slot, c.collar);', 'openAt(c.slot, false);', 'more'),
+    ('More colours beside a collar without the keyboard', 'js/ui/dresser.js', "any).focus({ preventScroll: true });", "any);", 'more'),
+    ('White on a white shirt kept as a colour of its own, as until 1.59', 'js/ui/dresser-editor.js', "const other = G.setCollar(DR.piece(k), b.dataset.ccol);", "const other = !!b.dataset.ccol; if (other) DR.piece(k).collarHex = b.dataset.ccol; else delete DR.piece(k).collarHex;", 'follow'),
+    ('any colour, the same', 'js/ui/dresser-editor.js', "const other = G.setCollar(DR.piece(k), cany.value);", "const other = true; DR.piece(k).collarHex = cany.value;", 'follow'),
+    ('the form in My garments, the same', 'js/ui/closet.js', "G.setCollar(e.piece, hex);", "e.piece.collarHex = hex;", 'garment'),
+    ('a contrast collar dropped when the shirt takes its colour', 'js/ui/dresser-editor.js', "DR.snapshot(); DR.piece(k).hex = hex;", "DR.snapshot(); DR.piece(k).hex = hex; G.setCollar(DR.piece(k), DR.piece(k).collarHex);", 'stays'),
+    ('as trousers with the colour chosen for the old ones, as until 1.53', 'js/ui/dresser.js', '? X.lowerFor(o, a, c.slot) : null', '? best : null', 'lower'),
+    ('fourteen suggestions cut before the fit, as until 1.53', 'js/ui/dresser-editor.js', "E.suggest(DR.engineOutfit(), a, k, 8, function (q) { q.j = fitS.judge(q.hex, q.name); return q.j.state !== 'out'; })", "E.suggest(DR.engineOutfit(), a, k, 14).map(function (q) { return Object.assign(q, { j: fitS.judge(q.hex, q.name) }); }).filter(function (q) { return q.j.state !== 'out'; }).slice(0, 8)", 'editor'),
+]
+async def offers(browser, ctx):
+    errs = []; page = serve(INDEX.parent)
+    async def ask(view, change=None):
+        c = await browser.new_context(**view); pg = await c.new_page()
+        pg.on('pageerror', lambda e: errs.append('error: ' + str(e)) if not change else None)
+        if change:
+            f, a, b = change; body = (INDEX.parent / f).read_text().replace(a, b)
+            await pg.route('**/' + f + '*', lambda r: r.fulfill(content_type='text/javascript', body=body))
+        await pg.add_init_script("Object.defineProperty(window, 'Worker', { value: undefined }); if (!localStorage.length) { localStorage.setItem('valet.welcome.v1', '1'); localStorage.setItem('valet.start.v1', '1'); localStorage.setItem('valet.profile.v1', " + json.dumps(json.dumps(MAN)) + "); }")
+        await arm(pg); await pg.goto(page + '#outfit'); await settled(pg, 'the Dresser', skin=False); r = await pg.evaluate(OFFERS); await c.close(); return r
+    def case(what, bad): part(f'The colours offered: {what}, ' + (f'{len(bad)} problems' if bad else 'as it should')); errs.extend(f'The colours offered, {what}: {b}' for b in bad[:12])
+    lost = [w for w, f, a, b, kind in OFFERS_BROKEN if (INDEX.parent / f).read_text().count(a) != 1]
+    jobs = await asyncio.gather(*[ask(view) for name, view in VIEWS], *[ask(VIEWS[0][1], (f, a, b)) for w, f, a, b, kind in ([] if lost else OFFERS_BROKEN)])
+    for (name, view), r in zip(VIEWS, jobs): case(f"{name}, {r['n']['swap']} to swap for ({r['n']['none']} none), {r['n'].get('collar', 0)} for a collar, {r['n'].get('step', 0)} for a step at the collar, {r['n'].get('more', 0)} opened, {r['n'].get('follow', 0)} collars gone with the shirt, {r['n']['lower']} as trousers ({r['n']['nolower']} none), {r['n']['sug']} suggested", r['out'])
+    bad = [f'mutation check: nothing to change for {w}' for w in lost]
+    for (w, f, a, b, kind), r in zip(OFFERS_BROKEN, jobs[2:]):
+        if not any(x.startswith(kind + ':') for x in r['out']): bad.append(f"mutation check: {w} is not caught ({r['out'][:2]})")
+    case(f'{len(OFFERS_BROKEN)} faults put back are caught', bad)
     return errs
+
+# The colour list by reason (1.55), on the page, wide and phone: Works here and the group of the colour worn are open, the rest folded
+# with their names and counts; a tap or click and the keyboard open them, and one opened by hand stays open when a colour is chosen;
+# no colour moves when another is chosen; the words and the groups are js/dress.js's; the way to the reason is said once; Any colour is
+# no further than a screen from the head of the list, however many groups are open two at a time, and its link leads to it.
+SORTED = r"""() => { const E = VENGINE, f = E.fitFor(VWARD.engineOutfit(), VAPP.analysis, 'shirt'), out = [], want = VDRESS.byReason(f, VDATA.colours), gs = [...document.querySelectorAll('.ov-editor .lib-group')], worn = VAPP.state.outfit.shirt.hex.toLowerCase();
+  const got = gs.map(g => ({ id: g.dataset.g, head: g.querySelector('summary').textContent, open: g.open, hexes: [...g.querySelectorAll('.swatch')].map(b => b.dataset.hex) }));
+  if (JSON.stringify(got.map(g => [g.id, g.head, g.hexes])) !== JSON.stringify(want.map(g => [g.id, g.title + ' ' + g.colours.length, g.colours.map(c => c.hex)]))) out.push('groups: not what the engine says: ' + got.map(g => g.head).join(', '));
+  const ed = document.querySelector('.ov-editor .ed-body'), lib = document.querySelector('.lib-bar').innerText, n = (lib.match(/[Tt]ap or click/g) || []).length; if (n !== 1) out.push('said once: "tap or click" ' + n + ' times over the list');
+  if (gs.some(g => g.open && g.querySelector('.swatches') && g.querySelector('.swatches').getBoundingClientRect().height > 300)) out.push('any colour: a group pushes it away');
+  return { out, places: got.map(g => g.id + g.hexes.join()).join(), open: got.filter(g => g.open).map(g => g.id), folded: got.filter(g => !g.open).map(g => g.id), of: (got.find(g => g.hexes.some(h => h.toLowerCase() === worn)) || {}).id, far: Math.round(document.querySelector('.any-h').getBoundingClientRect().top - document.querySelector('.lib-fitsum').getBoundingClientRect().top) }; }"""
+SORTED_BROKEN = [
+    ('the group of the colour worn left folded', 'js/ui/dresser-editor.js', "g.id === 'ok' || worn || opened[g.id]", "g.id === 'ok' || opened[g.id]", 'worn'),
+    ('every group open', 'js/ui/dresser-editor.js', "g.id === 'ok' || worn || opened[g.id] || DR.filter.q ? ' open' : ''", "true ? ' open' : ''", 'folded'),
+    ('a group opened by hand folds up again', 'js/ui/dresser-editor.js', "opened[g.dataset.g] = !g.open;", "", 'kept'),
+    ('the colour worn moved to the front', 'js/ui/dresser-editor.js', "const cs = g.colours.filter(function (c) { return shown[c.hex]; });", "const cs = g.colours.filter(function (c) { return shown[c.hex]; }).sort(function (p, q) { return (q.hex === hex ? 1 : 0) - (p.hex === hex ? 1 : 0); });", 'groups'),
+    ('the way to the reason said twice, as until 1.54', 'js/ui/dresser-editor.js', "return window.VAPP.doubtOf(c.hex); }), !!fit)", "return window.VAPP.doubtOf(c.hex); }))", 'said once'),
+    ('groups that do not scroll', 'css/valet.css', '.swatches.lib { max-height: 290px;', '.swatches.lib { max-height: none;', 'any colour'),
+]
+async def by_reason(browser, ctx):
+    errs = []; page = serve(INDEX.parent)
+    async def ask(name, view, change=None):
+        c = await browser.new_context(**view); pg = await c.new_page(); bad = []; phone = name == 'phone'
+        pg.on('pageerror', lambda e: errs.append('error: ' + str(e)) if not change else None)
+        if change:
+            f, a, b = change; body = (INDEX.parent / f).read_text().replace(a, b)
+            await pg.route('**/' + f + '*', lambda r: r.fulfill(content_type='text/css' if f.endswith('.css') else 'text/javascript', body=body))
+        await pg.add_init_script("Object.defineProperty(window, 'Worker', { value: undefined }); if (!localStorage.length) { localStorage.setItem('valet.welcome.v1', '1'); localStorage.setItem('valet.start.v1', '1'); localStorage.setItem('valet.profile.v1', " + json.dumps(json.dumps(MAN)) + "); }")
+        await arm(pg); await pg.goto(page + '#outfit'); await settled(pg, 'the Dresser', skin=False)
+        async def press(sel):
+            l = pg.locator(sel).first; await (l.tap(timeout=8000) if phone else l.click(timeout=8000)); await settled(pg, sel, skin=False)
+        async def look(what):
+            r = await pg.evaluate(SORTED); bad.extend(x + ' (' + what + ')' for x in r['out']); 
+            if 'ok' not in r['open'] or r['of'] not in r['open']: bad.append(f"worn: Works here and the group of the colour worn ({r['of']}) are not both open ({what}): {r['open']}")
+            return r
+        await press('.ov-piece[data-k=shirt] .ov-pick'); await pg.evaluate("() => { const f = document.querySelector('.lib-face'); if (f && f.checked) f.click(); }"); await settled(pg, 'every colour', skin=False)
+        r = await look('at first'); first = r['places']
+        if r['of'] == 'ok' and r['open'] != ['ok'] or len(r['folded']) < 2: bad.append(f"folded: at first {r['open']} are open")
+        if r['far'] > view['viewport']['height']: bad.append(f"any colour: {r['far']} px below the head of the list")
+        if len(r['folded']) >= 2:
+            a, b2 = r['folded'][:2]; await press(f'.lib-group[data-g="{a}"] > summary'); r = await look('one opened')
+            if a not in r['open']: bad.append('folded: a tap or click does not open a group')
+            await pg.evaluate("g => document.querySelector(`.lib-group[data-g=\"${g}\"] > summary`).focus()", b2); await pg.keyboard.press('Enter'); r = await look('Enter')
+            if b2 not in r['open']: bad.append('folded: Enter does not open a group')
+            await pg.keyboard.press('Space'); r = await look('Space')
+            if b2 in r['open']: bad.append('folded: Space does not fold it again')
+            await press('.lib-group[data-g=ok] .swatch:not(.sel)'); r = await look('a colour that works chosen')
+            if a not in r['open']: bad.append('kept: the group opened by hand is folded once a colour is chosen')
+            if r['places'] != first: bad.append('groups: the colours moved when one was chosen')
+            await pg.evaluate(f"() => {{ const g = document.querySelector('.lib-group[data-g=\"{a}\"]'); if (!g.open) g.open = true; }}"); await press(f'.lib-group[data-g="{a}"] .swatch'); r = await look('a colour with a note chosen')
+            if r['places'] != first: bad.append('groups: the colours moved when one was chosen')
+            if not await pg.evaluate("() => { const w = document.querySelector('.ov-editor .lib-group .why-in'), s = document.querySelector('.ov-editor .lib-group .swatch.sel'); return !!w && w.parentNode === s.closest('.lib-group') && w.getBoundingClientRect().height > 0; }"): bad.append('reason: not over the group of the colour chosen')
+            # another colour from a folded group, worn from outside the list: its group opens
+            await pg.evaluate("() => { const f = VENGINE.fitFor(VWARD.engineOutfit(), VAPP.analysis, 'shirt').byHex, c = VDATA.colours.find(c => f[c.hex.toLowerCase()].state === 'out'); VAPP.state.outfit.shirt.hex = c.hex; VAPP.update(); }"); await settled(pg, 'worn', skin=False); r = await look('a colour that breaks a rule worn')
+        await press('.lib-jump'); 
+        if not await pg.evaluate("() => { const r = document.querySelector('.any-h').getBoundingClientRect(); return document.activeElement.className === 'any-h' && r.top >= 0 && r.bottom <= innerHeight; }"): bad.append('any colour: its link does not lead to it')
+        await pg.fill('.lib-q', 'navy'); await settled(pg, 'a search', skin=False)
+        if not await pg.evaluate("() => { const b = [...document.querySelectorAll('.ov-editor .lib-group .swatch')]; return b.length > 0 && b.every(x => x.getBoundingClientRect().height > 0); }"): bad.append('search: what it finds is folded away')
+        await c.close(); return bad
+    def case(what, bad): part(f'The colour list by reason: {what}, ' + (f'{len(bad)} problems' if bad else 'as it should')); errs.extend(f'The colour list by reason, {what}: {b}' for b in bad[:12])
+    lost = [w for w, f, a, b, kind in SORTED_BROKEN if (INDEX.parent / f).read_text().count(a) != 1]
+    jobs = await asyncio.gather(*[ask(name, view) for name, view in VIEWS], *[ask('wide', VIEWS[0][1], (f, a, b)) for w, f, a, b, kind in ([] if lost else SORTED_BROKEN)])
+    for (name, view), bad in zip(VIEWS, jobs): case(name, bad)
+    bad = [f'mutation check: nothing to change for {w}' for w in lost]
+    for (w, f, a, b, kind), r in zip(SORTED_BROKEN, jobs[2:]):
+        if not any(x.startswith(kind + ':') for x in r): bad.append(f'mutation check: {w} is not caught ({r[:2]})')
+    case(f'{len(SORTED_BROKEN)} faults put back are caught', bad)
+    return errs
+
+# The mark on a piece (1.56) follows every daylight test: a shirt in a colour whose mark the test moves is worn, the Dresser is
+# looked at, the test recorded on the You tab with its own control, the Dresser looked at again, the test cleared, and once more.
+# Each time every row says what the engine says of its piece now, and the shirt's mark must have moved, or the case proves nothing.
+MARKS = r"""() => { const f = VWARD.engineOutfit(), a = VENGINE.analyseProfile(VENGINE.seasonProfile(VAPP.state)), out = [], state = r => r.classList.contains('st-out') ? 'out' : r.classList.contains('st-care') ? 'care' : 'ok';
+  let shirt = null; document.querySelectorAll('.ov-piece:not(.off)').forEach(r => { const k = r.dataset.k; if (!f[k]) return; const j = VENGINE.fitFor(f, a, k).judge(f[k].hex, f[k].name), s = state(r); if (k === 'shirt') shirt = s;
+    if (s !== j.state || (r.title || '') !== (j.why || '')) out.push(`${k} is marked ${s}, and the engine says ${j.state}`); });
+  return { out, shirt }; }"""
+MARK_CASES = [('undertone', 'cool', 'Camel'), ('clarity', 'clear', 'Cobalt'), ('clarity', 'soft', 'Royal blue'), ('paleTest', 'blends', 'Stone')]
+MARKS_BROKEN = [
+    ('the reading left out of the key', "key === statusKey && statusOf === a", "key === statusKey"),
+    ('the four fields that stood for the reading until 1.56', "key = JSON.stringify(o);\n    if (key === statusKey && statusOf === a)", "key = JSON.stringify(o) + '|' + a.contrast + '|' + a.lean + '|' + a.redness + '|' + a.underEye;\n    if (key === statusKey)"),
+]
+async def marks(browser, ctx):
+    errs = []; page = serve(INDEX.parent); src = (INDEX.parent / 'js/ui/dresser.js').read_text()
+    async def ask(change=None):
+        c = await browser.new_context(**ctx); pg = await c.new_page(); bad = []
+        pg.on('pageerror', lambda e: errs.append('error: ' + str(e)) if not change else None)
+        if change: await pg.route('**/js/ui/dresser.js*', lambda r: r.fulfill(content_type='text/javascript', body=src.replace(*change)))
+        await pg.add_init_script("Object.defineProperty(window, 'Worker', { value: undefined }); if (!localStorage.length) { localStorage.setItem('valet.welcome.v1', '1'); localStorage.setItem('valet.start.v1', '1'); localStorage.setItem('valet.profile.v1', " + json.dumps(json.dumps(MAN)) + "); }")
+        await arm(pg); await pg.goto(page + '#outfit'); await settled(pg, 'the Dresser', skin=False)
+        async def tab(t): await pg.evaluate("t => document.querySelector('.tabs [data-tab=' + t + ']').click()", t); await settled(pg, t, skin=False)
+        async def look(what):
+            await tab('outfit'); r = await pg.evaluate(MARKS); bad.extend(f'{x} ({what})' for x in r['out']); return r['shirt']
+        for test, result, colour in MARK_CASES:
+            await pg.evaluate("n => { const c = VDATA.colours.find(c => c.name === n), o = VAPP.state.outfit; o.shirt.hex = c.hex; o.shirt.pat = { type: 'solid' }; VAPP.update(); }", colour)
+            first = await look(f'{colour}, before'); await tab('you'); await pg.select_option('#' + test, result); await settled(pg, test, skin=False)
+            if await pg.evaluate("t => VAPP.state[t]", test) != result: bad.append(f'{test}: {result} was not recorded')
+            then = await look(f'{colour}, {test} recorded: {result}'); await tab('you'); await pg.select_option('#' + test, ''); await settled(pg, test, skin=False)
+            if await pg.evaluate("t => VAPP.state[t]", test): bad.append(f'{test} was not cleared')
+            last = await look(f'{colour}, {test} cleared')
+            if not change and first == then: bad.append(f'{colour}: {test} does not move its mark, so this proves nothing')
+            if not change and first != last: bad.append(f'{colour}: the mark is {last} after the test is cleared, {first} before it')
+        await c.close(); return bad
+    def case(what, bad): part(f'The marks on the pieces: {what}, ' + (f'{len(bad)} problems' if bad else 'as it should')); errs.extend(f'The marks on the pieces, {what}: {b}' for b in bad[:12])
+    lost = [w for w, a, b in MARKS_BROKEN if src.count(a) != 1]
+    jobs = await asyncio.gather(ask(), *[ask((a, b)) for w, a, b in ([] if lost else MARKS_BROKEN)])
+    case(f'{len(MARK_CASES)} daylight tests recorded and cleared', jobs[0])
+    bad = [f'mutation check: nothing to change for {w}' for w in lost]
+    for (w, a, b), r in zip(MARKS_BROKEN, jobs[1:]):
+        for t in dict.fromkeys(t for t, v, n in MARK_CASES):
+            if not any(f', {t} recorded' in x for x in r): bad.append(f'mutation check: {w} is not caught by {t}')
+    case(f'{len(MARKS_BROKEN)} faults put back are caught by every test', bad)
+    return errs
+# How it works: every link in the contents shows its section from the heading, below the tabs (1.52). The scroll is smooth, and on a
+# busy machine it can stand still half way (28 December: one false failure in a release run), so the check waits until the section is where
+# the link should bring it: its own scroll margin from the top, or as far as the page scrolls. After HOW_LIMIT ms it says where it is
+# instead. Only then does it ask whether the heading can be seen there.
+HOW_LIMIT = 15000
+ARRIVED = r"""async ([h, limit]) => {
+  const s = document.querySelector(h), root = document.scrollingElement, px = v => parseFloat(v) || 0, t0 = performance.now();
+  const want = px(getComputedStyle(s).scrollMarginTop) + px(getComputedStyle(root).scrollPaddingTop);
+  for (;;) {
+    const top = s.getBoundingClientRect().top, end = root.scrollTop >= root.scrollHeight - root.clientHeight - 1;
+    if (Math.abs(top - want) < 2 || end && top > want) break;
+    if (performance.now() - t0 > limit) return `not brought into place: after ${limit / 1000} s the section is ${Math.round(top)} px from the top, not ${Math.round(want)}`;
+    await window.__settle.sleep(30);
+  }
+  const e = s.matches('h2,h3') ? s : s.querySelector('h2,h3') || s, r = e.getBoundingClientRect(), at = document.elementFromPoint(r.left + 5, r.top + 3);
+  return r.top > -1 && r.top < innerHeight && at && (at === e || e.contains(at)) ? '' : 'the heading is hidden' + (at && !e.contains(at) ? ' behind ' + (at.id ? '#' + at.id : at.className ? '.' + String(at.className).split(' ')[0] : at.tagName.toLowerCase()) : '');
+}"""
+async def follow(pg, what, only=None, limit=HOW_LIMIT):
+    """Presses the links of the contents; returns how many there are and what is wrong, by link."""
+    done = lambda: settled(pg, what, skin=False); wrong = {}
+    await pg.evaluate("document.querySelector('.tabs [data-tab=how]').click()"); await done()
+    links = await pg.evaluate("() => [...document.querySelectorAll('#howToc a[href^=\"#\"]')].map(a => a.getAttribute('href'))")
+    for h in only or links:
+        await pg.evaluate("h => document.querySelector('#howToc a[href=\"' + h + '\"]').click()", h); await done()
+        w = await pg.evaluate(ARRIVED, [h, limit])
+        if w: wrong[h] = w
+    return len(links), wrong
+async def headings(pg, name):
+    n, wrong = await follow(pg, name + ', How it works')
+    part(f'{name}: How it works, {n} links to a section, {len(wrong)} that do not show its heading')
+    return ([f'{name}: How it works: only {n} links in the contents'] if n < 20 else []) + [f'{name}: How it works: the link to {h}: {w}' for h, w in wrong.items()]
+# The check itself, on the phone's window, where the tabs stay at the top: what it must find, and a slow scroll it must not take for a fault
+HOW_BROKEN = [
+    ('sections brought under the tabs, as until 1.51', "document.head.insertAdjacentHTML('beforeend', '<style>#tab-how [id] { scroll-margin-top: 0 !important; }</style>')", 'the heading is hidden'),
+    ('a heading that cannot be seen', "document.querySelectorAll('#howArticle h2').forEach(e => { e.style.visibility = 'hidden'; })", 'the heading is hidden'),
+    ('a link that leads nowhere', "Element.prototype.scrollIntoView = function () {}", 'not brought into place'),
+    ('a link that stops half way', "{ const to = Element.prototype.scrollIntoView; Element.prototype.scrollIntoView = function () { const y = scrollY; to.call(this, { block: 'start' }); scrollTo(0, (y + scrollY) / 2); }; }", 'not brought into place'),
+    ('a scroll that rests for half a second on its way', "{ const to = Element.prototype.scrollIntoView; Element.prototype.scrollIntoView = function () { const y = scrollY; to.call(this, { block: 'start' }); scrollTo(0, (y + scrollY) / 2); window.__settle.sleep(500).then(() => to.call(this, { block: 'start' })); }; }", None)
+]
+async def how_check(browser, ctx):
+    async def ask(what, change, want):
+        c = await browser.new_context(**ctx); pg = await c.new_page(); await arm(pg); await pg.goto(PAGE); await settled(pg, 'opening the page', skin=False); await pg.evaluate(NO_WINDOWS); await pg.evaluate(change)
+        links = await pg.evaluate("() => [...document.querySelectorAll('#howToc a[href^=\"#\"]')].map(a => a.getAttribute('href'))"); some = [links[len(links) // 2], links[3], links[len(links) - 6]]
+        n, wrong = await follow(pg, what, some, 2500 if want else HOW_LIMIT); await c.close()
+        if want and any(want not in wrong.get(h, '') for h in some): return f'mutation check: {what} is not caught ({wrong or "nothing found"})'
+        if not want and wrong: return f'mutation check: {what} is taken for a fault ({wrong})'
+    bad = [x for x in await asyncio.gather(*[ask(*f) for f in HOW_BROKEN]) if x]
+    part(f'How it works, the check of its links: {len(HOW_BROKEN) - 1} faults to find and a slow scroll to wait for, ' + (f'{len(bad)} problems' if bad else 'as it should'))
+    return bad
 
 async def run(browser, name, ctx):
     c = await browser.new_context(**ctx); pg = await c.new_page(); errs = []
@@ -979,20 +1267,50 @@ async def run(browser, name, ctx):
     await c.close()
     return errs
 
+# The wait itself (tools/settle.py): a skin check that is slow is waited for however long it takes, one that is stuck ends the
+# wait with a message that says how. Each fault is code added to the worker; the wait gives up after LIMIT s without
+# progress, instead of 120. The slow one is made to take longer than that in all, so a fixed limit would fail on it.
+LIMIT = 8
+SETTLE = [
+    ('a slow check', "const one = VC.hexToLab, t0 = Date.now(); let u = 0; VC.hexToLab = h => { if (!(++u % 200000) && Date.now() - t0 < 20000) { const t = Date.now(); while (Date.now() - t < 300) ; } return one(h); };", None),
+    ('a check that never begins', "self.onmessage = () => {};", 'stuck: it has not begun'),
+    ('a check that stops half way', "const one = VC.hexToLab; let u = 0; VC.hexToLab = h => { if (++u > 2000000) for (;;) ; return one(h); };", 'colours read. Nothing was read'),
+    ('a check without an end', "self.onmessage = () => { for (;;) VC.hexToLab('#808080'); };", 'it goes on without an end'),
+]
+async def settle_check(browser, ctx):
+    async def ask(what, fault, want):
+        c = await browser.new_context(**ctx); pg = await c.new_page(); await arm(pg)
+        if want and 'end' in want: await pg.add_init_script("window.__settle.work = 3000000")   # its own cap, or it would take minutes to reach
+        await pg.goto(serve(INDEX.parent, fault)); await settled(pg, 'opening the page', skin=False); await pg.evaluate("document.querySelector('#welcomeDemo').click()")
+        t = time.monotonic(); said = ''
+        try: await asyncio.wait_for(settled(pg, what, timeout=LIMIT), 9 * LIMIT)   # a wait that never gives up is a fault too
+        except NotSettled as e: said = str(e)
+        except asyncio.TimeoutError: said = f'still waiting after {9 * LIMIT} s'
+        t = time.monotonic() - t; got = await pg.evaluate("() => !!window.VENGINE.exactSkin.get(window.VAPP.analysis.skinKey)"); await c.close()
+        if want: return None if want in said else f'{what} is not caught ({said or "nothing said"})'
+        if said or not got: return f'{what} is not waited for ({said or "no result"})'
+        if t < 1.5 * LIMIT: return f'{what} was over in {t:.0f} s, so this proves nothing'
+    bad = [x for x in await asyncio.gather(*[ask(*f) for f in SETTLE]) if x]
+    part('The wait for the skin check: 3 that are stuck, and a slow one to wait for, ' + (f'{len(bad)} problems' if bad else 'as it should'))
+    return ['The wait for the skin check: ' + b for b in bad]
+
 VIEWS = [('wide', {'viewport': {'width': 1280, 'height': 900}}), ('phone', {'viewport': {'width': 390, 'height': 844}, 'has_touch': True, 'is_mobile': True})]
 async def main():
     errs = []
     async with async_playwright() as p:
         b = await (p.firefox if FIREFOX else p.chromium).launch()
         if not SUMMER_ONLY:   # on one window only: nothing in the first two depends on the width
-            for only, c, view in [(PAIRS_ONLY, pair_face, 0), (ERASE_ONLY, erasing, 0), (SLICES_ONLY, slicing, 1), (CARD_ONLY, card, 0), (BOXES_ONLY, boxes, 0), (WORDS_ONLY, words, 0)]:
-                if not only and (PAIRS_ONLY or ERASE_ONLY or SLICES_ONLY or CARD_ONLY or BOXES_ONLY or WORDS_ONLY or HOW_ONLY): continue
+            for only, c, view in [(PAIRS_ONLY, pair_face, 0), (ERASE_ONLY, erasing, 0), (SLICES_ONLY, slicing, 1), (CARD_ONLY, card, 0), (BOXES_ONLY, boxes, 0), (WORDS_ONLY, words, 0), (OFFERS_ONLY, offers, 0), (SORTED_ONLY, by_reason, 0), (MARKS_ONLY, marks, 0), (SETTLE_ONLY, settle_check, 0)]:
+                if not only and (PAIRS_ONLY or ERASE_ONLY or SLICES_ONLY or CARD_ONLY or BOXES_ONLY or WORDS_ONLY or OFFERS_ONLY or SORTED_ONLY or MARKS_ONLY or HOW_ONLY or SETTLE_ONLY): continue
                 try: errs += await c(b, VIEWS[view][1])
                 except NotSettled as e: errs.append(str(e))
-        for name, ctx in [] if PAIRS_ONLY or ERASE_ONLY or SLICES_ONLY or CARD_ONLY or BOXES_ONLY or WORDS_ONLY else VIEWS:
+        for name, ctx in [] if PAIRS_ONLY or ERASE_ONLY or SLICES_ONLY or CARD_ONLY or BOXES_ONLY or WORDS_ONLY or OFFERS_ONLY or SORTED_ONLY or MARKS_ONLY or SETTLE_ONLY else VIEWS:
             if HOW_ONLY:
-                c = await b.new_context(**ctx); pg = await c.new_page(); await arm(pg); await pg.goto(PAGE); await settled(pg, 'opening the page', skin=False); await pg.evaluate(NO_WINDOWS); errs += await headings(pg, name); await c.close(); continue
+                c = await b.new_context(**ctx); pg = await c.new_page(); await arm(pg); await pg.goto(PAGE); await settled(pg, 'opening the page', skin=False); await pg.evaluate(NO_WINDOWS); errs += await headings(pg, name); await c.close()
+                if name == 'phone': errs += await how_check(b, ctx)
+                continue
             errs += await run(b, name, ctx)
+            if name == 'phone' and not SUMMER_ONLY: errs += await how_check(b, ctx)
             try: errs += await summer_photo(b, name, ctx)
             except NotSettled as e: errs.append(str(e))   # the problems found before it are still listed
         await b.close()

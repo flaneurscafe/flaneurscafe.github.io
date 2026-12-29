@@ -69,6 +69,79 @@
   const LOCKED = { label: 'Locked: unlock to get a fix', disabled: true };
   const colourNote = function (o, k, hex, nameOf) { return kindOf(o, k).name + ' set to ' + nameOf(hex) + '.'; };
 
+  /* The one colour to offer for a piece (1.54): the best-ranked that works with the rest of the outfit; when none
+     does, the best-ranked that only bends a rule; when every colour here breaks one, the best-ranked, but only if
+     fewer rules fail with it than now. Otherwise null: a button must not lead from one problem to another. eo is
+     the engine's outfit; fit is E.fitFor(eo, a, k), when it is known already; now, how many rules fail now, when
+     that is not eo's own count (lowerFor). */
+  function offerFor(eo, a, k, fit, now) {
+    const f = fit || E.fitFor(eo, a, k);
+    let care = /** @type {any} */ (null), top = /** @type {any} */ (null);
+    const ok = E.suggest(eo, a, k, 1, function (q) {
+      const st = f.judge(q.hex, q.name).state;
+      if (!top) top = q;
+      if (!care && st === 'care') care = q;
+      return st === 'ok';
+    })[0];
+    if (ok || care) return ok || care;
+    return top && failsOf(E.withPiece(eo, k, top.hex, top.name), a) < (now == null ? failsOf(eo, a) : now) ? top : null;
+  }
+  const failsOf = function (eo, a) { return E.verdict(E.checkOutfit(eo, a)).fails; };
+  /* The colour to give a contrast collar that clashes with the skin (1.58), or null: another colour for the shirt's body
+     never mends it, and until 1.58 that was what the buttons offered. A colour mends it when the collar no longer clashes,
+     no rule fails that another collar here would keep, and the verdict has no more failures, nor as many and more notes.
+     Of those, first the ones that bend no rule another collar would keep; then the fewest failures and notes; then white, what such a collar nearly always is (js/checks/collar.js); then the shirt's own colour, which
+     makes it a plain collar again (own); then the least against it.
+     id: a check that is read from the collar and must pass with the new one too: 'step', the light-dark step (1.59). */
+  function collarFor(eo, a, id) {
+    if (!eo.shirt || !G.contrastCollar('shirt', eo.shirt)) return null;
+    const f = E.fitFor(eo, a, 'collar'), now = E.verdict(E.checkOutfit(eo, a)), own = { hex: eo.shirt.hex, name: eo.shirt.name, own: true }, lib = window.VDATA.colours;
+    const isOwn = function (h) { return h.toLowerCase() === own.hex.toLowerCase(); };
+    const all = lib.filter(function (c) { return c.name === 'White' && !isOwn(c.hex); }).concat([own], lib.filter(function (c) { return c.name !== 'White' && !isOwn(c.hex); }));
+    let best = /** @type {any} */ (null);
+    all.forEach(function (c, i) {
+      const st = f.judge(c.hex, c.name).state;
+      if (st === 'out') return;
+      const t = E.withPiece(eo, 'collar', c.hex, c.name), checks = E.checkOutfit(t, a), v = E.verdict(checks);
+      if (v.fails > now.fails || v.fails === now.fails && v.warns > now.warns || id && checks.some(function (x) { return x.id === id && x.score < 0.85; }) || E.skinClashes(t, a, checks).some(function (x) { return x.collar; })) return;
+      const at = [st === 'ok' ? 0 : 1, v.fails, v.warns, Math.min(i, 2), E.penalty(checks)], j = best ? at.findIndex(function (x, m) { return x !== best.at[m]; }) : 0;
+      if (!best || (j >= 0 && at[j] < best.at[j])) best = { at: at, c: c };
+    });
+    return best ? { hex: best.c.hex, name: best.c.name, own: !!best.c.own } : null;
+  }
+  // wearing it, on the stored outfit
+  function wearCollar(o, c) {
+    if (c.own) delete o.shirt.collarHex; else o.shirt.collarHex = c.hex;
+    return c.own ? 'Collar in the shirt\'s own colour.' : 'Collar: ' + c.name + '.';
+  }
+  /* "Wear it as trousers instead": the piece's colour, plain, below the belt, and the colour its own place then gets,
+     chosen with those trousers on. Offered when the colour works or only bends a rule there too, and no more rules
+     fail than now; null otherwise. (1.54; until then the colour for the piece was chosen with the old trousers.) */
+  function lowerFor(eo, a, k) {
+    const x = eo[k];
+    if (!x || !eo.trousers || k === 'trousers') return null;
+    const low = Object.assign({}, eo, { trousers: Object.assign({}, eo.trousers, { hex: x.hex, name: x.name, pat: { type: 'solid' } }) });
+    const now = failsOf(eo, a), best = offerFor(low, a, k, null, now);
+    if (!best) return null;
+    const then = E.withPiece(low, k, best.hex, best.name);
+    if (failsOf(then, a) > now || E.fitFor(then, a, 'trousers').judge(x.hex, x.name).state === 'out') return null;
+    return best;
+  }
+
+  /* The library sorted by what each colour would do in one piece (1.55): the colours that work, those that bend a rule by
+     the rule they bend, the largest group first, then those that would break one. fit: E.fitFor for the piece, which asks
+     about the rest of the outfit only, so a colour's group and place change when the rest does, never with the colour worn.
+     Inside a group the library's own order stands. */
+  function byReason(fit, colours) {
+    const of = function (c) { return fit.byHex[c.hex.toLowerCase()]; }, ids = /** @type {string[]} */ ([]);
+    const where = function (state, id) { return colours.filter(function (c) { const j = of(c); return j.state === state && (!id || j.id === id); }); };
+    colours.forEach(function (c) { const j = of(c); if (j.state === 'care' && ids.indexOf(j.id) < 0) ids.push(j.id); });
+    const notes = ids.map(function (id) { return { id: 'care-' + id, title: 'With a note: ' + ((E.RULES[id] && E.RULES[id].name) || id), colours: where('care', id) }; });
+    notes.sort(function (a, b) { return b.colours.length - a.colours.length || (a.id < b.id ? -1 : 1); });
+    return [{ id: 'ok', title: 'Works here', colours: where('ok') }].concat(notes, [{ id: 'out', title: 'Would break a rule', colours: where('out') }])
+      .filter(function (g) { return g.id === 'ok' || g.colours.length; });
+  }
+
   function fixesFor(c, ctx) {
     const o = ctx.o;
     if (c.score >= 0.85 && !(c.id === 'pecho' && c.score < 1)) return [];   // a passing check needs no fix; an echo hint offers its pick-up
@@ -102,8 +175,17 @@
     const eo = O.engineOutfit(o, ctx.profile, ctx.nameOf);
     (c.slots || []).forEach(function (k) {
       if (out.length >= 2 || !o[k] || locks[k] || !worn(o, k)) return;
+      // a clash of the contrast collar is mended at the collar; the body gets its own fix only when it clashes too (1.58)
+      const mine = c.id === 'face' && k === 'shirt' && c.parts ? c.parts.filter(function (x) { return x.slot === 'shirt'; }) : [];
+      // the light-dark step is read from a contrast collar, so no colour of the body mends it (1.59)
+      const step = c.id === 'step' && k === 'shirt' && !!G.contrastCollar('shirt', o.shirt);
+      if (step || mine.some(function (x) { return x.collar; })) {
+        const cb = collarFor(eo, ctx.a, step ? 'step' : null);
+        if (cb) out.push({ label: cb.own ? 'A collar in the shirt\'s own colour' : 'Try a ' + cb.name + ' collar', hex: cb.hex, slot: k, apply: function (o) { return wearCollar(o, cb); } });
+        if (out.length >= 2 || !mine.some(function (x) { return !x.collar; })) return;
+      }
       const fitK = E.fitFor(eo, ctx.a, k);
-      const best = E.suggest(eo, ctx.a, k, 6).find(function (q) { return fitK.judge(q.hex, q.name).state === 'ok'; });
+      const best = E.suggest(eo, ctx.a, k, 1, function (q) { return fitK.judge(q.hex, q.name).state === 'ok'; })[0];
       if (best) out.push({ label: 'Try ' + best.name + ' ' + lname(o, k), hex: best.hex, slot: k, apply: function (o) { o[k].hex = best.hex; return colourNote(o, k, best.hex, ctx.nameOf); } });
     });
     if (!out.length && (c.slots || []).some(function (k) { return locks[k]; })) out.push(LOCKED);
@@ -210,6 +292,6 @@
     return { note: 'Changed ' + changed.join(', ') + '. Undo to go back.', undoable: true };
   }
 
-  window.VDRESS = { keepAndFix: keepAndFix, completeOutfit: completeOutfit, kindBlocked: kindBlocked, blockedWhy: blockedWhy, putOn: putOn, applyKind: applyKind, hasLapel: hasLapel,
+  window.VDRESS = { offerFor: offerFor, lowerFor: lowerFor, collarFor: collarFor, wearCollar: wearCollar, byReason: byReason, keepAndFix: keepAndFix, completeOutfit: completeOutfit, kindBlocked: kindBlocked, blockedWhy: blockedWhy, putOn: putOn, applyKind: applyKind, hasLapel: hasLapel,
     fixesFor: fixesFor, patternFixes: patternFixes, wholeFixes: wholeFixes, LOCKED: LOCKED };
 })();

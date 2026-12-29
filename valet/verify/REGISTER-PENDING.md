@@ -5,7 +5,7 @@ SPDX-License-Identifier: CC-BY-SA-4.0
 
 # Thresholds waiting for the register (Part A)
 
-Part A's register of every threshold has not been built yet. Findings to enter when it is are recorded here. Recording one changes nothing in Valet: each is a finding, not a fix.
+Part A's register of every threshold is `register.json` (27 December 2026; `register.md` to read), and the ankle step below is in it, marked open. This file keeps the findings recorded on the way. Recording one changes nothing in Valet: each is a finding, not a fix.
 
 ## The ankle step, 35 L* (found 2026-12-18, on 1.42)
 
@@ -70,6 +70,8 @@ Part A's register of every threshold has not been built yet. Findings to enter w
 - **Found by:** `tests/skinexact.js` (part 2, "the face read from its key"), while making the season-doubt change (now 1.45), which gives the summer estimate `skinWhite: null` as well. Fixed on its own in 1.44, before it.
 
 ## The fix buttons cut the suggestions to six before checking the fit (found 2026-12-19, on 1.45)
+
+**Fixed in 1.54**, with the two related places (measured in `verify/README.md`, "1.54").
 
 - **Where:** `js/dress.js:106`, in `fixesFor`: `E.suggest(eo, ctx.a, k, 6).find(… fitK.judge(…).state === 'ok')`. "Try <colour> <garment>" offers the first of the top six suggestions that fits the garment where it is. The six are cut before that filter, so a colour that fits but ranks seventh or lower is never offered. When none of the six fits, the piece gets no colour fix at all.
 - **Outfit 56** of `tests/fixes.json` (peach t-shirt, dusty pink bow tie, stone field jacket): the t-shirt's top six are all "care" in every season (winter: Sky blue, Mint, Petrol, Sage, Loden, Forest; summer and autumn: Sky blue, Mint, Petrol, Loden, Forest, Moss). So checks 0 (face), 1 (step) and 4 (harmony) offer no t-shirt colour, although Powder blue fits in winter and White in summer and autumn. Before 1.45, White was in the summer and autumn six; 1.45 made it depend on the demo's exact skin there, as in winter, and the suggestions put such colours later.

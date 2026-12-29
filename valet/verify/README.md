@@ -343,6 +343,7 @@ These are the same figures that were measured against 1.43 before the split. 1.4
   - Of the changed rows, 24, 26 and 32 are tier 1 or 2 at the neck as read, where the face check never asks.
   - All the others (948, 984 and 1,046) were already notes for closeness to the skin, and 6 in autumn for heaviness.
   - No failure becomes a note, so no score and no verdict moves. On the demo, the same holds for 5, 5 and 4 rows.
+    (Found later: with marked redness in summer it does. See "Outfits that can be worn", at the end.)
 - **On the Palette tab nothing shows it.**
   - The colour lists and their marks use the tier as read and the worst tier ("depends on your exact skin").
   - The study's Accent place runs the face check, but in the study that check gives the same sentence, the same score (0.6) and the same "Works" for the three examples on both trees.
@@ -762,3 +763,188 @@ Until 1.52 the Skin, Hair and Eyes boxes on the You tab started from the photo's
 - `tests/palette.json`, 7 colourings: every tier, order, core palette, pair, combination and opening colour.
 - `tests/flows.json`, 170 steps: every outfit, garment and saved outfit.
 - `tests/fixes.json`: every fix, its label and what it changes.
+
+## 1.54: the colours a button offers (2026-12-27)
+
+**The fault.** Three places cut the ranked colours to a few before asking whether they fit, or never asked. Measured on 1.53, on the 60 outfits of `tests/fixes.json` in three seasons (the demo) and the 800 outfits of `tests/regression.js`:
+
+| place | the 60, three seasons | the 800 |
+|---|---|---|
+| "Try …" under a check | no colour offered although one works: 18 checks in 5 outfits | not measured |
+| Suggested for this outfit | 41 of 819 lists short although more fit, 12 of them empty | 43 of 800, 9 empty |
+| "Swap for …" in the verdict | 25 of 122 offers break a rule, 12 bend one (9 while another colour works) | 84 of 624 break one (15 while another works), 109 bend one (60) |
+| "… as trousers instead" | 13 of 85 give the piece a colour that breaks a rule there | 75 of 436 |
+
+**The change.** `suggest` (`js/suggest.js`) takes `keep`, asked in the order of the ranking and before the cut. `offerFor` and `lowerFor` (`js/dress.js`) choose for the verdict's buttons: a colour that works; when none does, one that only bends a rule; when every colour breaks one, the best-ranked, and only if fewer rules fail with it than now; otherwise no button. As trousers, the colour for the piece is chosen with the new trousers on.
+
+**After it,** on the same outfits: "Swap for" 94 work, 3 bend a rule where nothing works, 12 break one and leave fewer failures, 13 have no button (506, 57, 15 and 46 of the 800). No offer leaves more rules failing than before; on 1.53, 3 and 4 did.
+
+**The fixes.** `verify/fixfinder.js`: 0 pieces are left without a colour that works. `verify/fixesdiff.js`, 1.53 against 1.54: the same 18 checks change and no other; 491 to 497 fixes in winter, 505 to 509 in summer, 456 to 461 in autumn. In four of them a t-shirt colour takes the place of a jacket's, since two fixes is the limit.
+
+**Nothing else moves:** `tests/regression.json` and the 170 steps of `tests/flows.json` are as they were.
+
+**Tests:** `tests/offers.js` works out by trying every library colour what each place may offer; eight faults put back are each caught, the code of 1.53 at each place among them. `tools/smoke.py --offers` holds the page to the same functions, on ten outfits and both windows; three faults put back are each caught.
+
+## 1.55: the colour list sorted by reason (2026-12-27)
+
+**Before.** The Dresser's colour list stood in the library's order. On the 486 pieces of the 60 outfits in `tests/fixes.json` (two invented colourings), its 82 colours fall in 1 to 8 groups by what they would do there, 3 at the median.
+
+**Now.** `byReason` (`js/dress.js`) sorts them: Works here, then one group for each rule that colours would bend, the largest first, then Would break a rule. Works here and the group of the colour worn are open; the others are folded, with their name and count. A group opened by hand stays open while the page is. A search opens what it finds. The "!" on a colour of the list is gone, since its group says it.
+
+**What does not move.** The groups come from `E.fitFor`, which asks about the rest of the outfit only, so no verdict changes and a colour's place changes only when the rest of the outfit does. `tests/flows.json`: 74 of its 170 steps differ, all of them in the list's text: the order, the group names and the new labels. The outfit, the garments and the saved outfits are the same in every step.
+
+**Speed.** One redraw with the list open, 1.54 against 1.55 taken in turn (60 redraws each, on an invented profile): median 126 ms against 107 on a phone's window (390 px), 123 against 108 on a desktop's (1280 px). The machine was running other tests, so read it as no slower, not as faster.
+
+**Tests:** `tests/byreason.js`, four faults caught. `tools/smoke.py --sorted`, on both windows with real taps, clicks and keys, six faults put back are each caught.
+
+## Part A: the register of thresholds (2026-12-27)
+
+`register.json` lists the thresholds: the 72 of `PARAMS`, 200 bare numbers in the code and 29 tables or passages, each with its letter, what it is for, its source and population, and the words of How it works that state it. `register.md` is the same in tables, written by `node tools/register.js`. The second audit (`AUDIT-2.md`) found the bare ones; none was moved or changed.
+
+**The test:** `tests/letters.js`, in the pre-commit set (0.1 s). It reads every number of the 29 decision files (5,016) and fails on one that is neither in `PARAMS`, nor in the register, nor in the test's own list of numbers not counted, each with its reason. It compares `PARAMS` with the register: names, values, letters. It checks that the code and the page still say what the register quotes. 138 of the numbers are the scores of the checks themselves: how bad a failing is, all W; the lines they are judged by are in the register.
+
+**Open:** entries whose letter is in doubt, or where the page or a comment gives another. They pass, and are counted; `node tests/letters.js --open` lists them.
+
+**What it cannot see:** whether a letter is right, a 0, 1 or 2 that is a threshold, a number changed inside a table (only that the table is there), and the files that draw the page (`js/ui/`).
+
+**`trouserLoudC`** is recorded as W, 0.145, with the range 0.125 to 0.165. The range is the author's judgement of the comparison images. Of the 800 outfits of `tests/regression.js`, the note falls on 91 at 0.125, 64 at 0.135, 47 at 0.145, 32 at 0.155 and 23 at 0.165.
+
+**Mutation checks:** fifteen faults, each caught: a value, a letter or a name changed in `PARAMS`; a new bare number in a check; the ankle's 35, the assumed white of the eye and a verdict line changed; an entry taken out; a letter changed, unknown or without a source; the page's words changed; a table's first words changed; a new file in `js/`; `register.md` out of date.
+
+## 1.56: the pieces' marks, and the sentence on Works here (2026-12-27)
+
+**The fault** (the second audit, on the way). `status` in `js/ui/dresser.js` kept the pieces' marks between redraws by the outfit and four fields of the reading: contrast, lean, redness and under the eyes. The daylight tests move others. So after a test was recorded or cleared, a piece kept its old mark while the verdict beside it was new: a Camel shirt after "I am cool", Cobalt after "I carry clear colour", Royal blue after "I suit soft colour", Stone after "It blends". The outfit card takes its marks from the same place. Anything else that leaves the four fields as they are had the same fault, such as the end of the background check of a photo's skin range.
+
+**The change.** The marks are kept by the reading itself, which is a new object after every change, as the colour list's already were. No rule, score or verdict changes.
+
+**The sentence.** How it works said of a colour that works here that "it keeps every rule as well as any colour could". It does for failures and for marks (scores under 0.7), not for small notes (0.7 to 0.85): 22% of those colours bring one that another would not (AUDIT-2, item 5). The page now says so. The groups are unchanged.
+
+**Tests:** `tools/smoke.py --marks` records and clears each test with its own control on the page and compares every row with the engine; the code of 1.55 and a key without the reading are each caught by every test. `tests/byreason.js` checks both halves of the sentence on the lists themselves; the old sentence, and a colour that bends a rule put under Works here, are caught.
+
+## Outfits that can be worn, and the releases 1.44 to 1.56 compared on them (2026-12-27)
+
+**The tests** (AUDIT-2, item 10). Three faults, repaired without touching a rule:
+- 686 of the 800 outfits of `tests/regression.json` are not possible as set, so nothing else can be their verdict. `tests/worn.json` adds 800 later draws of the same generator that can be worn: 532 "Start again", 182 "One fix away", 86 "Works".
+- The summer colouring was judged with winter's skin. It now goes through `seasonProfile`, as on the page. The record of the old 800 differs in 128 of the 267 outfits on that colouring, 16 of them in the verdict or its counts, and in none of the 533 on the other two.
+- `tests/fixes.js` left an outfit at its first missing check and a check at its first missing fix. It now pairs what is left and counts every difference. The record passes: 180 cases, 1,467 fixes, no difference.
+
+Mutation checks: nine faults planted in the two records; the winter skin put back in summer; and in the fixes replay 16 faults planted in one outfit, which must be 16 differences (the two early returns put back give 1 and 15).
+
+**The comparison.** The same 1,600 outfits, judged by the code of each release on 17 faces: the demo in winter, summer and autumn, the demo in summer with marked redness, a deep skin in winter, twelve of the grid's word skins in winter. (108 more faces were added on 28 December: see "What the comparison covers" below.) The owner's profile, in three seasons, was read at run time on 1.44, 1.45, 1.46, 1.52, 1.53 and 1.56.
+
+| step | the old 800 | the 800 that can be worn |
+|---|---|---|
+| 1.44 → 1.45 | demo, summer and autumn: the face score of 40 (1 → 0.9), no verdict | 49 in summer, 46 in autumn, no verdict |
+| the same, marked redness | the counts of 4 change, no title | the counts of 2, no title |
+| 1.45 → 1.46 | demo in summer: 4 titles, the counts of 84 more | 8 titles, the counts of 91 more |
+| the same, marked redness | 4 titles, 68 more | 6 titles, 70 more |
+| 1.46 → 1.52, six steps | nothing, words included | nothing |
+| 1.52 → 1.53 | words only | words only |
+| 1.53 → 1.56 | nothing, words included | nothing |
+
+On the owner's profile no verdict, count or score changes in any step, on either set; 1.53 changes words.
+
+**The earlier claims that no verdict changes.** All hold as they were measured, and on the outfits that can be worn too, but for one that was put more generally than it was measured:
+- **1.45, "no failure becomes a note, so no score and no verdict moves"** (above, best tier at the neck). It was measured on the grid, the demo and the owner's profile, none of which has marked redness. With marked redness in summer, a tie, scarf or cravat too close to the skin failed on 1.44 and is a note since 1.45 (0.3 → 0.6), because another skin in the photo's range would carry it: 4 of the old outfits, 2 of the new. No title changes. It is what 1.45 meant to do, a clash that hangs on the exact skin being a note, so nothing is wrong in the result, only in the sentence. The old test could not see it: its marked redness in summer had winter's skin.
+- **1.46, 4 verdicts of 88 outfits:** right for the old 800. On outfits that can be worn it is 8 titles of 99.
+- **How it works, section 3, "across the 800 recorded outfits it changes no verdict"** (the eyes' lean left out): holds on both sets, counts included.
+
+**What the comparison covers** (2026-12-28). The first pass judged the grid in winter only, where the summer changes of 1.45 and 1.46 cannot show. The other seasons and the photo skins were added. Every face below was judged on all thirteen releases, on the old 800 outfits and on the 800 that can be worn:
+
+| skins | winter | spring | summer | autumn | summer, marked redness |
+|---|---|---|---|---|---|
+| the demo (a photo, with white paper) | yes | no | yes | yes | yes, with a deep under-eye |
+| one deep skin | yes | no | no | no | no |
+| 12 of the grid's 60 word skins: six skins from very fair to very deep, each with the demo's hair and with dark hair | yes | yes | yes | yes | yes |
+| 12 of the grid's 228 photo skins, no paper: six skins from L* 20 to 84, each with the demo's hair and with dark hair | yes | yes | yes | yes | yes |
+
+That is 125 faces. The owner's profile is apart: three seasons, six of the releases, counts only. **Not covered:** the rest of the grid, marked redness outside summer, and a summer skin that is "same as winter" or the wearer's own (the grid's is the estimate).
+
+What the 108 added faces show, old 800 / the 800 that can be worn, summed over the twelve faces of a row:
+
+| step | 12 word skins | 12 photo skins |
+|---|---|---|
+| 1.44 → 1.45 | nothing, words included | summer: 428 / 401 scores, autumn: 456 / 424, no title and no count |
+| the same, summer with marked redness | nothing | the counts of 48 / 16, no title |
+| 1.45 → 1.46, summer | 0 / 2 titles, the counts of 131 / 137 more | no title, the counts of 27 / 22 |
+| the same, autumn | no title, the counts of 28 / 18 | no title, the counts of 2 / 12 |
+| the same, summer with marked redness | no title, the counts of 116 / 118 | no title, the counts of 27 / 22 |
+| 1.46 → 1.52, six steps | nothing, words included | nothing, words included |
+| 1.52 → 1.53 | words only | words only |
+| 1.53 → 1.56 | nothing, words included | nothing, words included |
+
+In winter and spring only 1.53 changes anything, and only words.
+
+**1.45's sentence is still the only claim that fails**, and again only with marked redness in summer. On the photo skins 64 failures at the neck became notes (0.3 → 0.6), on 8 of the 12 faces. In 30 of them the outfit has one failure less. In the other 34 the new note is the third about colour, so "Colours that fight" now fails (section 9), and the outfit has as many failures as before and one note more. Both follow the rules as the page states them. 1.46 claimed its figures for the demo and the owner's profile only, and they hold there. No release from 1.47 to 1.56 changes a verdict, a count or a score on any face here.
+
+## 1.57: Keep this, fix the rest (2026-12-27)
+
+**The faults** (the second audit). Keep this, fix the rest took the tie off a quiet smart-casual outfit with nothing against it, 27 times of 27: the search compares costs, and a cost also weighs advice and the usual colours of a place. And it took off or changed a tie or scarf in the kept trousers' colour, 84 times of 84, unless it was locked.
+
+**The change** (`rescue` in `js/suggest.js`). The search is the same; the verdict now decides what stays of it.
+- An outfit with nothing impossible, no failure and no note is returned as it is.
+- Every change the verdict does not need is undone: put back alone, the piece makes the verdict no worse. The verdict is compared as what is impossible, then failures, then notes, then how much the failures and notes weigh.
+- A result that is no better than the outfit there was is not taken.
+- **A repeat meant** is a piece whose colour, or its pattern's second colour, is within a near match (`nearTo`) of the kept piece's. It stays, unless it fails a rule or a note names both pieces.
+
+Choose the best colours is not changed, and no check, score or verdict is.
+
+**The record.** `tests/fixes.json` was made again. No fix button differs (1,467 in 180 cases), and Choose the best colours is the same in all 180. Of the 819 presses of Keep this, fix the rest, 57 are as they were, 760 change fewer pieces, two as many and none more. The pieces that still fail after it are the same 221. These outfits are random and nearly all have something against them; `tests/keep.js` holds the quiet ones. `tests/flows.json` was made again too: the line beside the button has new words, and the one press of it on each window changes the trousers only, where it changed the shirt as well; both give "Good outfit". The steps after it carry that shirt.
+
+**Tests:** `tests/keep.js`, with quiet outfits, vivid trousers repeated at the neck and random outfits that can be worn, on three invented colourings; five faults put back are each caught, the code of 1.56 among them. `tests/vivid.js` still finds the same search with the echo's credit and without.
+
+**The register** gains three entries, the verdict's two lines read again in `js/suggest.js`: 203 bare numbers.
+
+## 1.58: a contrast collar that clashes (2026-12-27)
+
+**The fault** (the second audit). When only a shirt's contrast collar clashed with the skin, "Swap for" in the verdict and "Try" under the check offered another colour for the shirt. The collar stayed, and so did the clash: 8 cases of 8. "As trousers instead" was offered for a collar too.
+
+**The change.** `collarFor` in `js/dress.js` tries every library colour and the shirt's own as the collar. One mends it when the collar no longer clashes, it breaks no rule that another collar would keep, and the verdict has no more failures, nor as many and more notes. First come those that bend no rule another would keep, then the fewest failures and notes, then white, then the shirt's own colour (a plain collar again), then the rest. When none mends it there is no button. The shirt keeps its colour; it is offered a colour of its own only when it clashes as well. No check, score or verdict changes.
+
+**The record.** `tests/fixes.json` (180 cases) and `tests/flows.json` (170 steps) are as they were: none of their outfits has a contrast collar that clashes.
+
+**Tests:** `tests/offers.js` tries every collar on 738 outfits with a contrast collar, on three invented colourings and three occasions. In 149 the collar clashes, in 48 of them the shirt too; white mends 65 and the shirt's own colour 84, and none is left without. So "no button" is tested with small libraries of colours that all fail to mend it. Six faults put back are each caught, the code of 1.57 among them. `tools/smoke.py --offers` presses the button on both windows and undoes it; three faults put back are each caught.
+
+**Seen, not changed:** the light-dark step is read from the collar too, and "Try … shirt" under it still offers a colour for the shirt's body, which cannot mend it: 86 of 86 on the demo (two shirts, four jackets, 82 collars).
+
+## The links of How it works, waited for by place (2026-12-28)
+
+**The fault, in the test only.** `tools/smoke.py` took 60 ms without movement for the end of a smooth scroll. On a busy machine a scroll can stand still for longer half way. The first release run on 1.54 failed so, on one link of 23 on the phone's window; the second passed. With the browser's drawing process held up again and again, the old check calls 18 of 23 links broken on the wide window and 22 of 23 on the phone's, on a page where all are right.
+
+**The change.** After pressing a link the check waits until the section is where the link should bring it: its own scroll margin from the top of the window, or as far down as the page scrolls. The limit is 15 s a link; then it says which link, where the section is and where it should be. Only when the section is there does it ask, as before, whether the heading can be seen, and it says what is in front of it. Under the same held-up browser it finds nothing wrong in 46 links.
+
+**Mutation checks** (in the run, on the phone's window): the sections brought under the tabs, as until 1.51; a heading that cannot be seen; a link that leads nowhere; a link that stops half way. Each must be found, with the right message. A scroll that rests for half a second on its way must not be taken for a fault. No page file changes.
+
+## 1.59: the light-dark step under a contrast collar, and More colours (2026-12-28)
+
+**The faults** (seen while 1.58 was built). The light-dark step is read from a contrast collar, but "Try … shirt" under it offered another colour for the shirt's body, which left the step as it was: 86 of 86 on the demo. And "More colours" beside a clashing collar opened the shirt's editor at its top, where the colours are the shirt's.
+
+**The change.** Under the step, with a contrast collar, the button offers a collar. `collarFor` in `js/dress.js` chooses it as in 1.58, and the step must also pass with it: no clash of the collar with the skin, no rule broken that another collar would keep, no worse verdict; then those that bend no rule, the fewest failures and notes, white, the shirt's own colour, the rest. When none mends the step there is no button for the shirt. "More colours" beside a clashing collar opens the editor at the row "Collar colour", with the keyboard on the collar's present colour. For every other piece it opens as before. No check, score or verdict changes.
+
+**The record.** `tests/fixes.json` (180 cases, 1,467 fixes, 999 presses) and `tests/flows.json` (170 steps) are as they were.
+
+**Tests.** `tests/offers.js`, full size: on the 738 outfits with a contrast collar, all with a jacket and every third with the jacket in the collar's colour, the step is held against 369 (267 fail). White mends 102, the shirt's own colour 158, another collar 109; none is left without. "No button" is tested on 43 more with a library of only the colours that do not mend it. Four faults put back are each caught, the code of 1.58 among them. `tools/smoke.py --offers`, on both windows: the button changes the collar, not the shirt, and the step passes; More colours brings the collar's colours into view beside a collar, and the top of the piece beside a shirt. Three faults put back are each caught.
+
+**The register** gains one entry, the verdict's note line read again in `js/dress.js`: 204 bare numbers.
+
+**Seen, not changed:** a collar chosen in the shirt's own colour is stored as a colour of its own. When the shirt then changes, it stays behind and becomes a contrast collar: on a white shirt with the collar set to White, under a stone jacket, "Try Sky blue shirt" leaves the step as it was (0.65), where a plain collar goes with the shirt (1). (Changed in 1.60, below.)
+
+## The browser tools wait for the background skin check as long as it moves on (2026-12-28, after 1.59)
+
+**The fault** (N8). The tools gave the page 120 s to finish, whatever it was doing. A photo's skin check takes 11 to 37 s on a free machine and several times that on a full one. On 28 December the release run of 1.56 failed on it, with nothing wrong in the page; repeated on a free machine it passed.
+
+**The change** (`tools/settle.py`; the page and its worker are as they were). The page hears nothing from the check until it is done, so the tools' own server adds a counter to `js/skinworker.js` as it sends it: how many colours have been read, told at most five times a second on a channel of that worker's own. The limit is now 120 s without progress. Three things count as stuck, and the message says which: the check has not begun, it stopped after so many colours, or it goes on without an end. The last is a cap on the work, not on the time: 200 million colours, where a photo needs 7 to 24 million (the demo, and the darkest and the middle one of the grid's photos). Waits for the end of the check alone, 180 s in three places of `tools/smoke.py`, go the same way.
+
+**The check of the wait** (`tools/smoke.py --settle`, and in the whole run: 69 parts). With 8 s for 120: a check that never begins, one that stops half way and one without an end must each be reported for what it is, and a slow one, longer in all than the limit, must be waited for and give its result. **Mutation checks:** progress left out of the limit: the slow check is given up. The cap left out: the check without an end is waited for. The counter left out: three of the four fail. Progress claimed all the time: two stuck checks are waited for.
+
+## 1.60: a collar in the shirt's own colour goes with the shirt (2026-12-28)
+
+**The fault** (N9). A collar given the shirt's own colour, White on a white shirt say, was stored as a colour of its own. When the shirt then changed, the collar stayed behind as a contrast collar, so "Try … shirt" under the light-dark step left the step as it was.
+
+**The change.** `setCollar` in `js/garments.js` stores the shirt's own colour as no colour, which is what "The shirt's own" always did. The three places that give a collar a colour use it: White and the colour picker in the shirt's editor, and the form in My garments. The Dresser then says "Collar in the shirt's own colour." It asks only when the collar is set. A contrast collar keeps its colour, also when the shirt is changed to that colour, or stored then, and changed again. No check, score or verdict changes.
+
+**Not changed:** an outfit saved before 1.60 with a collar equal to its shirt. Nothing in it tells a collar set to the shirt's colour from a shirt changed to the collar's, so it stays as stored until "The shirt's own", or the colour itself, is chosen again.
+
+**Tests.** `tests/outfit.js`: each library colour as the shirt, with its own colour for the collar, in both spellings, and with another; then the shirt changed, by way of the collar's colour too, and stored in between. 1.59's setting leaves every such collar behind, and one that drops a contrast collar when the shirt meets its colour loses every one; both are caught. `tools/smoke.py --offers`, on both windows, with real clicks: White and any colour on a white shirt, then "Try … shirt" under the step, which must mend it; a white collar on a sky blue shirt, changed to white and then to navy; the form in My garments, both ways. Four faults put back are each caught.
+
+**The record.** `tests/flows.json` is made again, for one step on each window. The walk clicks White for the collar of the demo's white shirt, which is the fault itself: recorded as "a contrast collar", with `collarHex` in the outfit, it is now "Collar in the shirt's own colour." The text of the step is, word for word, the one recorded for the next step, "The shirt's own", which now changes nothing. The other 166 of the 170 steps are the same. So the walk has no true contrast collar in it any more, and did not have one before; `tools/smoke.py --offers` has.

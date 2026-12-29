@@ -46,6 +46,7 @@ Every outfit rule has one entry in the `RULES` table in `js/rules.js`: its name 
 - the version is the same everywhere it is written (`tests/version.js`), and the page loads every script, the checks after the engine and in its order (`tests/scripts.js`);
 - unit tests of the colour science, the pattern visibility model, the body survey, the proportion targets and the size logic (`tests/units.js`), and of the outfit as data: making a file safe, its season, merging imports (`tests/outfit.js`);
 - My garments: the list made safe, the outfits found around a garment (each judged exactly as the Dresser judges it), the colour-to-buy comparison, your marks and the marks report (`tests/closet.js`);
+- every number that decides something is a named threshold or in the register of thresholds, with its letter (`tests/letters.js`, `verify/register.md`);
 - every rule has a complete entry (`tests/rules.js`), and every named threshold is wired to its rule and compares in the right direction (`tests/boundaries.js`);
 - combinations from the literature (`tests/canon.js`): outfits Flusser and Gentleman's Gazette endorse or call mistakes, each with its source and page, which Valet must judge as the source does;
 - the Palette and the Dresser agree at the face (`tests/agree.js`), the colour rules never contradict each other (`tests/consistency.js`), and the Dresser's verdicts keep their promises: classics never fail, colours that fight never read as working, a colour marked "depends" is always said to depend (`tests/verdicts.js`); and Fit and Proportion keep theirs: the same body entered two ways gives the same answer, the cut holds within the tape's error, every tab gives the same sleeve (`tests/fitcheck.js`);
@@ -53,8 +54,11 @@ Every outfit rule has one entry in the `RULES` table in `js/rules.js`: its name 
 - it is worked out in small steps, and stopping between them changes no answer (`tests/slices.js`);
 - every name Valet stores under in the browser is in the list that Erase everything removes (`tests/stored.js`);
 - the profile the page stores has the same fields and values as the ones the browser records were made for (`tests/profile.js`);
+- a colour a button offers works where it goes, when any does (`tests/offers.js`);
+- the Dresser's colour list puts every library colour in the group of what it would do there, and a colour's place changes only when the rest of the outfit does (`tests/byreason.js`);
+- Keep this, fix the rest changes nothing the verdict has no failure or note about, and keeps a colour that is repeated (`tests/keep.js`);
 - the Dresser's headline agrees with the check it speaks for (`tests/headline.js`): a note never says "Clashes", in 18,528 outfits;
-- the rule scenarios (`tests/scenarios.js`), a stress test of thousands of random outfits (`tests/stress.js`), and a regression test that compares 800 fixed outfits with a stored record (`tests/regression.js`).
+- the rule scenarios (`tests/scenarios.js`), a stress test of thousands of random outfits (`tests/stress.js`), and a regression test that compares 1,600 fixed outfits, 800 of them ones that can be worn, with stored records (`tests/regression.js`).
 - taste (`tests/taste.js`): how often Valet agrees with a well-dressed eye, on outfits Gentleman's Gazette's presenters wear in published photos (colours only; no photos or names are kept). A number to watch, not a test to pass: it never fails the run, and it lists the looks whose verdict moved since it was recorded (`--update` to record).
 
 `python tools/flows.py` is another, for the page: it walks the Dresser's routes in a headless browser, on a wide window and a phone-sized one, and compares what each step shows with a stored record (`tests/flows.json`; MAINTAINING.md, section 6). It needs Python and Playwright, so it is not part of `node tests/run.js`; the release run, `node tests/run.js --release`, runs it with the other three browser tools (`tools/smoke.py`, `palette.py` and `fixes.py`).

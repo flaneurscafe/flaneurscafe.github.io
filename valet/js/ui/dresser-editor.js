@@ -22,7 +22,7 @@
       const why = DR.kindBlocked(k, t);
       return '<button type="button" role="radio" class="kind" data-kind="' + t.id + '" aria-checked="' + (t.id === cur.id) + '"' + (why ? ' disabled title="' + esc(why) + '"' : ' title="' + esc(DR.kindNote(t)) + '"') + '>' + t.name + '</button>';
     }).join('') + '</div><p class="ed-note kind-note">' + esc(DR.kindNote(cur)) + '</p>' : '';
-    const keepRow = '<div class="keep-row"><button type="button" class="btn small ghost ov-keep">Keep this, fix the rest</button><span class="ed-note">For a piece you own: Valet changes the other open pieces, and adds or removes a layer, to make it work. If nothing can, it says so.</span></div>';
+    const keepRow = '<div class="keep-row"><button type="button" class="btn small ghost ov-keep">Keep this, fix the rest</button><span class="ed-note">For a piece you own: Valet changes the other open pieces, or adds or removes a layer, where that mends a failure or a note. It leaves the rest. If nothing can make the piece work, it says so.</span></div>';
     // the cut that sets where the piece meets the next ): trousers' rise, a knit's length
     const CUTS = { trousers: { key: 'rise', label: 'Rise', opts: [['high', 'High: at the natural waist or above'], ['mid', 'Mid: a little below it'], ['low', 'Low: on the hips']], def: 'mid' },
       mid: { key: 'length', label: 'Length', opts: [['short', 'Short: to a high waistband (1930s)'], ['regular', 'Regular: over the waistband'], ['long', 'Long: to the hips']], def: 'regular' } };
@@ -66,8 +66,8 @@
     $$('.cut', ed).forEach(function (b) { b.addEventListener('click', function () { DR.snapshot(); DR.piece(k)[cut.key] = b.dataset.cut; DR.commit(cut.label + ': ' + b.textContent.toLowerCase() + '.'); }); });
     $$('.collar-opt', ed).forEach(function (b) { b.addEventListener('click', function () { DR.snapshot(); DR.piece(k).collar = b.dataset.collar; DR.commit('Collar: ' + b.textContent.toLowerCase() + '.'); }); });
     $$('.collar-band', ed).forEach(function (b) { b.addEventListener('click', function () { DR.snapshot(); DR.piece(k).collarBand = b.dataset.cband; DR.commit('Collar band: ' + b.textContent.toLowerCase() + '.'); }); });
-    $$('.collar-col', ed).forEach(function (b) { b.addEventListener('click', function () { DR.snapshot(); if (b.dataset.ccol) DR.piece(k).collarHex = b.dataset.ccol; else delete DR.piece(k).collarHex; DR.commit(b.dataset.ccol ? 'Collar: white, a contrast collar.' : 'Collar in the shirt\'s own colour.'); }); });
-    const cany = $('.collar-any', ed); if (cany) cany.addEventListener('change', function () { DR.snapshot(); DR.piece(k).collarHex = cany.value; DR.commit('Collar colour: ' + DR.api.nameOf(cany.value) + '.'); });
+    $$('.collar-col', ed).forEach(function (b) { b.addEventListener('click', function () { DR.snapshot(); const other = G.setCollar(DR.piece(k), b.dataset.ccol); DR.commit(other ? 'Collar: white, a contrast collar.' : 'Collar in the shirt\'s own colour.'); }); });
+    const cany = $('.collar-any', ed); if (cany) cany.addEventListener('change', function () { DR.snapshot(); const other = G.setCollar(DR.piece(k), cany.value); DR.commit(other ? 'Collar colour: ' + DR.api.nameOf(cany.value) + '.' : 'Collar in the shirt\'s own colour.'); });
     $('.ov-keep', ed).addEventListener('click', function () { DR.keepAndFix(k); });
     window.VCLOSETUI.wireEditor(ed, k);
     const body = $('.ed-body', ed);
@@ -94,7 +94,7 @@
   const MINE_SHOWN = 24;
   function mineHtml(k, x, a) {
     const list = DR.S().myColours || [];
-    const fit = DR.S().fitMark !== false ? E.fitFor(DR.engineOutfit(), a, k) : null;
+    const fit = DR.S().fitMark !== false ? DR.fitOf(k, a) : null;
     const one = function (c) {
       const tier = E.scoreColour(c.hex, a).tier, j = fit ? fit.judge(c.hex, c.name) : null;
       return '<button type="button" class="swatch t' + tier + (c.hex === x.hex.toLowerCase() ? ' sel' : '') + (j && j.state !== 'ok' ? ' fit-' + j.state : '') + '" data-hex="' + c.hex + '" title="' + esc(c.name) + ': tier ' + tier + (c.paper ? '' : ', read without white paper') + (j && j.why ? '. ' + esc(j.why) : '') + '">' +
@@ -134,15 +134,28 @@
   let custTimer = 0;
   // the colour last chosen here, and the list it was chosen from: where its reason opens (1.53)
   let chosen = /** @type {{ k: string, hex: string, list: string, said?: boolean } | null} */ (null);
-  const listOf = function (b) { return b.classList.contains('sug') ? '.sug-row' : b.closest('.mine') ? '.swatches.mine' : '.swatches.lib:not(.mine)'; };
+  const listOf = function (b) { return b.classList.contains('sug') ? '.sug-row' : b.closest('.mine') ? '.swatches.mine' : '.swatches.lib:not(.mine) .swatch.sel'; };
+  // the groups of the colour list opened by hand (1.55), kept while the page is open: a list doesn't fold up because a colour was chosen
+  const opened = /** @type {{ [id: string]: boolean }} */ ({});
+  /* The library as groups by what each colour would do here (js/dress.js, byReason). Open: Works here, the group of the
+     colour worn, those opened by hand, and every group while a search is typed. */
+  function groupsHtml(lib, fit, hex, sw) {
+    const shown = {}; lib.forEach(function (c) { shown[c.hex] = c; });
+    return X.byReason(fit, D.colours).map(function (g) {
+      const cs = g.colours.filter(function (c) { return shown[c.hex]; });
+      if (!cs.length && g.id !== 'ok') return '';
+      const worn = cs.some(function (c) { return c.hex.toLowerCase() === hex.toLowerCase(); });
+      return '<details class="lib-group" data-g="' + g.id + '"' + (g.id === 'ok' || worn || opened[g.id] || DR.filter.q ? ' open' : '') + '><summary>' + esc(g.title) + ' <span class="count">' + cs.length + '</span></summary>' +
+        (cs.length ? '<div class="swatches lib">' + cs.map(function (c) { return sw(c.hex, c.name, shown[c.hex].tier); }).join('') + '</div>' : '<p class="empty-tier">' + (g.colours.length ? 'None of these.' : 'No colour keeps every rule here.') + '</p>') + '</details>';
+    }).join('');
+  }
   function colourEditor(body, k, x, a, p) {
     // Suggestions carry the same judgement as the library: one that would clash is not offered,
     // one that would bend a rule shows the "!" and the reason instead of a reason to wear it.
-    const fitS = E.fitFor(DR.engineOutfit(), a, k);
-    const sug = E.suggest(DR.engineOutfit(), a, k, 14).map(function (q) { return Object.assign(q, { j: fitS.judge(q.hex, q.name) }); })
-      .filter(function (q) { return q.j.state !== 'out'; }).slice(0, 8);
+    const fitS = DR.fitOf(k, a);
+    const sug = E.suggest(DR.engineOutfit(), a, k, 8, function (q) { q.j = fitS.judge(q.hex, q.name); return q.j.state !== 'out'; });
     // What still works in this place, given the other pieces (suggest.js, fitFor).
-    const fit = DR.S().fitMark !== false ? E.fitFor(DR.engineOutfit(), a, k) : null;
+    const fit = DR.S().fitMark !== false ? fitS : null;
     // near the face, the Palette's word on a colour that hangs on a check (core.js, doubtMark)
     const sw = function (hex, name, tier, extra) {
       const j = fit && fit.byHex[hex.toLowerCase()], d = p.face ? window.VAPP.doubtOf(hex) : null;
@@ -165,15 +178,15 @@
           '<small>' + (care ? '<span class="fit-care-t">Careful:</span> ' + esc(DR.firstSentence(s.j.why)) : esc(s.why)) + '</small></span></button>';
       }).join('') + '</div>' +
       mineHtml(k, x, a) +
-      '<h4>All colours</h4>' +
+      '<h4>All colours <a class="lib-jump" href="#outfit">Any colour ↓</a></h4>' +
       '<div class="lib-bar"><input type="search" class="lib-q" placeholder="Search: navy, claret, anthracite…" value="' + esc(DR.filter.q) + '" aria-label="Search colours">' +
       '<div class="fam-chips">' + DR.FAMILIES.map(function (f) { return '<button type="button" data-fam="' + f[0] + '" aria-pressed="' + (DR.filter.fam === f[0]) + '">' + f[1] + '</button>'; }).join('') + '</div>' +
       (p.face ? '<label class="check small"><input type="checkbox" class="lib-face"' + (DR.filter.faceOnly ? ' checked' : '') + '> Only tiers 1 and 2 (this sits at the face)</label>' : '') +
-      '<label class="check small"><input type="checkbox" class="lib-fit"' + (fit ? ' checked' : '') + '> Mark what clashes with the rest of the outfit</label>' +
-      (fit ? '<p class="small muted lib-fitsum">' + fit.n.ok + ' of the ' + D.colours.length + ' colours work here. Struck through would break a rule, "!" would bend one; tap or click one for the reason.</p>' : '') +
-      (p.face ? window.VAPP.doubtKey(lib.map(function (c) { return window.VAPP.doubtOf(c.hex); })) : '') + '</div>' +
-      '<div class="swatches lib">' + (lib.length ? lib.map(function (c) { return sw(c.hex, c.name, c.tier); }).join('') : '<p class="empty-tier">Nothing matches.</p>') + '</div>' +
-      '<h4>Any colour</h4>' +
+      '<label class="check small"><input type="checkbox" class="lib-fit"' + (fit ? ' checked' : '') + '> Sort by what goes with the rest of the outfit</label>' +
+      (fit ? '<p class="small muted lib-fitsum">Sorted by what each colour would do to this outfit. Tap or click one for the reason.</p>' : '') +
+      (p.face ? window.VAPP.doubtKey(lib.map(function (c) { return window.VAPP.doubtOf(c.hex); }), !!fit) : '') + '</div>' +
+      (!lib.length ? '<p class="empty-tier">Nothing matches.</p>' : fit ? groupsHtml(lib, fit, x.hex, sw) : '<div class="swatches lib">' + lib.map(function (c) { return sw(c.hex, c.name, c.tier); }).join('') + '</div>') +
+      '<h4 class="any-h" tabindex="-1">Any colour</h4>' +
       '<div class="custom">' +
       '<span class="cust-prev" style="background:' + x.hex + '"></span>' +
       '<div class="cust-sliders">' +
@@ -189,16 +202,19 @@
     });
     // the colour is worn and the editor drawn again: its reason opens above the list it was chosen from
     if (chosen && chosen.k === k && chosen.hex.toLowerCase() === x.hex.toLowerCase()) {
-      const at = $(chosen.list, body), j = fitS.judge(x.hex, DR.api.nameOf(x.hex));
+      const at = $(chosen.list, body) || $('.swatches.lib:not(.mine)', body), j = fitS.judge(x.hex, DR.api.nameOf(x.hex));
       const more = j.state === 'ok' ? [] : [[j.state === 'out' ? 'Would break a rule here.' : 'Would bend a rule here.', esc(j.why)]];
-      if (at) {
+      const row = at && at.classList.contains('swatch') ? at.closest('.swatches') : at;   // in the library, above the group the colour is in
+      if (row) {
         const w = document.createElement('div'); w.className = 'why-in';
         w.innerHTML = p.face ? window.VAPP.reasonBox(x.hex, DR.api.nameOf(x.hex), more) : window.VAPP.whyBox(x.hex, DR.api.nameOf(x.hex), '', more.length ? more : [['Works with the rest of the outfit.', '']]);
-        at.parentNode.insertBefore(w, at);
+        row.parentNode.insertBefore(w, row);
         if (!chosen.said) { chosen.said = true; window.VAPP.sayReason(w); }
       }
     } else chosen = null;
     mineWire(body, k);
+    $$('.lib-group > summary', body).forEach(function (s) { s.addEventListener('click', function () { const g = s.parentNode; opened[g.dataset.g] = !g.open; }); });   // the click comes before the change
+    $('.lib-jump', body).addEventListener('click', function (e) { e.preventDefault(); const h = $('.any-h', body); h.scrollIntoView({ block: 'center' }); h.focus({ preventScroll: true }); });
     const q = $('.lib-q', body);
     q.addEventListener('input', function () { DR.filter.q = q.value; colourEditor(body, k, x, a, p); const n = $('.lib-q', body); n.focus(); n.setSelectionRange(n.value.length, n.value.length); });
     $$('[data-fam]', body).forEach(function (b) { b.addEventListener('click', function () { DR.filter.fam = b.dataset.fam; colourEditor(body, k, x, a, p); }); });

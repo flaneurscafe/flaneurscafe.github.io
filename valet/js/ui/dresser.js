@@ -59,16 +59,25 @@
      the marks on the colour swatches (fitFor), for the colour the piece already has. A piece is
      flagged only when another colour in its place would do better, so a problem between two
      pieces flags both, and one that no colour here can mend flags neither. Recomputed whenever
-     anything in the outfit changes, so a piece that becomes a problem because of another change
-     says so on its own row. */
-  let statusKey = '', statusVal = {};
+     anything in the outfit or in the reading changes, so a piece that becomes a problem because of another
+     change says so on its own row. V.analysis is a new object after every change of it, a daylight test recorded or
+     cleared among them; until 1.56 four of its fields stood for it, and the tests move others. */
+  let statusKey = '', statusOf = /** @type {any} */ (null), statusVal = {};
+  /* How every library colour would sit in piece k (E.fitFor), worked out once per outfit and reading: the rows, the
+     clash list and the open editor ask for the same ones (1.54). V.analysis is a new object after every change of it. */
+  let fitsKey = '', fitsOf = /** @type {any} */ (null), fits = /** @type {any} */ ({});
+  function fitOf(k, a, eo) {
+    const o = eo || engineOutfit(), key = JSON.stringify(o);
+    if (key !== fitsKey || fitsOf !== a) { fits = {}; fitsKey = key; fitsOf = a; }
+    return fits[k] || (fits[k] = E.fitFor(o, a, k));
+  }
   function status() {
     const a = DR.api.analysis(); if (!a) return {};
-    const o = engineOutfit(), key = JSON.stringify(o) + '|' + a.contrast + '|' + a.lean + '|' + a.redness + '|' + a.underEye;
-    if (key === statusKey) return statusVal;
+    const o = engineOutfit(), key = JSON.stringify(o);
+    if (key === statusKey && statusOf === a) return statusVal;
     const out = {};
-    PIECES.forEach(function (p) { if (o[p.key]) out[p.key] = E.fitFor(o, a, p.key).judge(o[p.key].hex, o[p.key].name); });
-    statusKey = key; statusVal = out;
+    PIECES.forEach(function (p) { if (o[p.key]) out[p.key] = fitOf(p.key, a, o).judge(o[p.key].hex, o[p.key].name); });
+    statusKey = key; statusOf = a; statusVal = out;
     return out;
   }
   // The row line and class for one piece's status.
@@ -81,7 +90,7 @@
      Careful or Clashes line with the reason. */
   function fitLine(k, hex) {
     const a = DR.api.analysis(); if (!a || !piece(k)) return '';
-    const j = E.fitFor(engineOutfit(), a, k).judge(hex, DR.api.nameOf(hex));
+    const j = fitOf(k, a).judge(hex, DR.api.nameOf(hex));
     return j.state === 'ok' ? '<span class="g-why fit-ok-t">Works with the rest of the outfit.</span>' : statusLine(j);
   }
   /* withLocks: the action also changes locks (Keep this, the clash buttons), so Undo puts them back
@@ -133,21 +142,31 @@
     $$('#ovVerdict [data-cl]').forEach(function (b) {
       const c = clashes[+b.dataset.cl], act = b.dataset.act;
       if (act === 'swap' && b.dataset.hex) {
-        b.addEventListener('pointerenter', function () { DR.api.preview(c.slot, { hex: b.dataset.hex }); });
+        b.addEventListener('pointerenter', function () { DR.api.preview(c.slot, c.collar ? { collarHex: b.dataset.hex } : { hex: b.dataset.hex }); });
         b.addEventListener('pointerleave', function () { DR.api.preview(null); });
       }
       b.addEventListener('click', function () {
         DR.api.preview(null);
-        if (act === 'swap') {
+        if (act === 'swap' && c.collar) {   // the collar alone: the shirt keeps its colour (1.58)
+          snapshot(true); S().outfit.locks[c.slot] = false;
+          commit('Swapped the ' + what(c) + '. ' + X.wearCollar(S().outfit, { hex: b.dataset.hex, name: DR.api.nameOf(b.dataset.hex), own: b.dataset.own === '1' }));
+        } else if (act === 'swap') {
           snapshot(true); S().outfit.locks[c.slot] = false; piece(c.slot).hex = b.dataset.hex;
           commit('Swapped the ' + what(c) + ' for ' + DR.api.nameOf(b.dataset.hex) + '.');
         } else if (act === 'lower') {
           snapshot(true); piece('trousers').hex = piece(c.slot).hex; piece('trousers').pat = { type: 'solid' };
           S().outfit.locks[c.slot] = false; piece(c.slot).hex = b.dataset.hex;
           commit('Moved ' + c.name + ' below the belt as trousers, and gave the ' + c.piece + ' ' + DR.api.nameOf(b.dataset.hex) + '.');
-        } else if (act === 'open') { open = c.slot; DR.tab = 'colour'; render(); const el = $('.ov-piece[data-k="' + c.slot + '"]'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+        } else if (act === 'open') { open = c.slot; DR.tab = 'colour'; render(); openAt(c.slot, c.collar); }
       });
     });
+  }
+  /* The piece's editor, just opened, brought into view: from its top, or for a contrast collar at the row of the collar's
+     own colours, with the keyboard there too (1.59; the list further down is the shirt's). */
+  function openAt(slot, collar) {
+    const el = $('.ov-piece[data-k="' + slot + '"]'), any = collar && el ? $('.collar-any', el) : null, row = any && any.closest('.kind-row');
+    if (row) { ($('.collar-col[aria-checked=true]', row) || any).focus({ preventScroll: true }); row.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+    else if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
   // near the face, the Palette's word on a colour that hangs on a check
   function doubtWord(hex, k) { const d = G.NEAR.indexOf(k) >= 0 ? window.VAPP.doubtOf(hex) : null; return window.VAPP.doubtMark(d); }
@@ -165,8 +184,8 @@
     // a warning only when a piece fails; notes are read with the verdict they stand in, which is announced anyway
     const hard = clashes.some(function (c) { return c.kind === 'fail'; });
     return '<div class="ov-clash' + (hard ? '" role="alert"' : ' to-note"') + '><p class="cl-h">' + (hard ? 'Against your skin' : 'At your face, to note') + '</p><ul>' + clashes.map(function (c, i) {
-      const best = E.suggest(o, a, c.slot, 1)[0];
-      const soft = c.kind !== 'fail', canLower = c.kind !== 'small' && c.slot !== 'trousers' && !locks.trousers && o.trousers && !c.patterned;
+      const best = c.collar ? X.collarFor(o, a) : X.offerFor(o, a, c.slot, fitOf(c.slot, a, o));
+      const soft = c.kind !== 'fail', lower = !c.collar && c.kind !== 'small' && c.slot !== 'trousers' && !locks.trousers && o.trousers && !c.patterned ? X.lowerFor(o, a, c.slot) : null;
       const r = c.reasons.length ? c.reasons.join('; ') : 'weak against your colouring', why = c.kind === 'skin' ? 'as read, ' + r : r;
       const ghost = soft ? ' ghost' : '';   // nothing to mend in a note, so no button is pressed on the reader
       return '<li class="' + (soft ? 'soft' : '') + '"><span class="d" style="background:' + c.hex + '"></span><span class="cl-t">' +
@@ -176,8 +195,8 @@
         (SOFT_SAY[c.kind] || '') +
         (c.patterned ? (c.summed ? ' Judged by the colour the pattern adds up to from a step away.' : ' Judged by the better of its two colours.') : '') + '</span>' +
         '<span class="cl-act">' +
-        (best ? '<button type="button" class="btn small' + ghost + '" data-cl="' + i + '" data-act="swap" data-hex="' + best.hex + '"><span class="dd" style="background:' + best.hex + '"></span>' + (locks[c.slot] ? 'Unlock and swap for ' : 'Swap for ') + esc(best.name) + '</button>' : '') +
-        (canLower && best ? '<button type="button" class="btn small ghost" data-cl="' + i + '" data-act="lower" data-hex="' + best.hex + '">Wear ' + esc(c.name) + ' as trousers instead</button>' : '') +
+        (best ? '<button type="button" class="btn small' + ghost + '" data-cl="' + i + '" data-act="swap"' + (best.own ? ' data-own="1"' : '') + ' data-hex="' + best.hex + '"><span class="dd" style="background:' + best.hex + '"></span>' + (locks[c.slot] ? 'Unlock and swap for ' : 'Swap for ') + (best.own ? 'the shirt\'s own colour' : esc(best.name)) + '</button>' : '') +
+        (lower ? '<button type="button" class="btn small ghost" data-cl="' + i + '" data-act="lower" data-hex="' + lower.hex + '">Wear ' + esc(c.name) + ' as trousers instead</button>' : '') +
         '<button type="button" class="btn small ghost" data-cl="' + i + '" data-act="open">More colours</button>' +
         '</span></span></li>';
     }).join('') + '</ul></div>';
@@ -426,5 +445,5 @@
   }
 
   function note(t) { DR.lastNote = t || ''; render(); }
-  Object.assign(DR, { ACCENT_NEUTRALS: ACCENT_NEUTRALS, COVER_STEPS: COVER_STEPS, FAMILIES: FAMILIES, PIECES: PIECES, PX_PER_CM: PX_PER_CM, S: S, SPEC2: SPEC2, ZONES: ZONES, blockedWhy: blockedWhy, chipStyle: chipStyle, commit: commit, engineOutfit: engineOutfit, firstSentence: firstSentence, fitLine: fitLine, headline: headline, init: init, keepAndFix: keepAndFix, kindBlocked: kindBlocked, kindNote: kindNote, kindOf: kindOf, lname: lname, note: note, patLabel: patLabel, piece: piece, render: render, secFilter: secFilter, setKind: setKind, snapshot: snapshot, spec2Name: spec2Name, status: status, statusLine: statusLine, tt: tt, worn: worn });
+  Object.assign(DR, { ACCENT_NEUTRALS: ACCENT_NEUTRALS, COVER_STEPS: COVER_STEPS, FAMILIES: FAMILIES, PIECES: PIECES, PX_PER_CM: PX_PER_CM, S: S, SPEC2: SPEC2, ZONES: ZONES, blockedWhy: blockedWhy, chipStyle: chipStyle, commit: commit, engineOutfit: engineOutfit, firstSentence: firstSentence, fitLine: fitLine, fitOf: fitOf, headline: headline, init: init, keepAndFix: keepAndFix, kindBlocked: kindBlocked, kindNote: kindNote, kindOf: kindOf, lname: lname, note: note, patLabel: patLabel, piece: piece, render: render, secFilter: secFilter, setKind: setKind, snapshot: snapshot, spec2Name: spec2Name, status: status, statusLine: statusLine, tt: tt, worn: worn });
 })();
